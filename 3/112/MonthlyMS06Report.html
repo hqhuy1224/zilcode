@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MS06 — Bảng chi tiết thanh toán phí dịch vụ</title>
+<style>
+* { box-sizing:border-box; }
+body { margin:0; background:#fff; color:#111; font:14px "Times New Roman",serif; }
+.toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; border-bottom:1px solid #bbb; background:#f4f4f4; font:13px Arial,sans-serif; }
+button { padding:6px 10px; border:1px solid #999; background:#fff; cursor:pointer; }
+main { padding:4px; }
+.report-head { display:grid; grid-template-columns:175px minmax(0,1fr) 175px; gap:12px; align-items:center; text-align:center; min-height:106px; }
+.report-head img { width:100%; max-height:68px; object-fit:contain; }
+h1 { margin:2px 0; font-size:25px; }
+#period,#area { margin:3px 0; font-weight:bold; font-size:20px; }
+.meta { display:flex; justify-content:space-between; gap:12px; padding:5px 2px; border-top:1px solid #ccc; font-weight:bold; }
+.scroll { overflow:auto; max-height:70vh; border:1px solid #343d63; }
+table { border-collapse:separate; border-spacing:0; font-size:13px; }
+.sheet { table-layout:fixed; }
+th,td { border-right:1px solid #303030; border-bottom:1px solid #303030; padding:4px; vertical-align:middle; overflow-wrap:anywhere; }
+th:first-child,td:first-child { border-left:1px solid #303030; }
+th { background:#d9d9d9; text-align:center; }
+thead { position:sticky; top:0; z-index:4; }
+thead tr:first-child th { border-top:1px solid #303030; }
+.formula th { background:white; font-weight:normal; font-style:italic; font-size:11px; }
+.num { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.center { text-align:center; }
+.result { font-weight:bold; }
+.pending .result.frozen { box-shadow:inset 3px 0 #ad6d14; }
+.payment { background:#c4bea0; }
+.audit { background:#efefef; }
+.total { background:#ff0 !important; font-weight:bold; }
+.subtotal td { background:#eeece1 !important; font-weight:bold; }
+.subtotal .caption { text-align:center; font-size:17px; }
+.frozen { position:sticky; z-index:2; background:#fff; }
+th.frozen { background:#d9d9d9; }
+.formula th.frozen { background:white; }
+#notice { margin:8px 2px; color:#484848; }
+#summary { padding-top:5px; }
+#summary table { width:max-content; min-width:630px; }
+#summary th { border-top:1px solid #303030; }
+.signatures { display:grid; grid-template-columns:repeat(3,1fr); margin:18px 0 0; text-align:center; break-inside:avoid; }
+.signatures p { min-height:72px; }
+.print-only { display:none; }
+@media(max-width:740px) {
+  .report-head { grid-template-columns:75px minmax(0,1fr) 75px; }
+  h1 { font-size:17px; }
+  #period,#area { font-size:15px; }
+}
+@page { size:A3 landscape; margin:7mm; }
+@media print {
+  .toolbar,.screen-only { display:none !important; }
+  .print-only { display:block; }
+  main { padding:0; }
+  .report-head { min-height:auto; grid-template-columns:100px minmax(0,1fr) 100px; padding-bottom:5px; }
+  h1 { font-size:16px; }
+  #period,#area { font-size:13px; }
+  .sheet { width:100%; font-size:6.8pt; }
+  th,td { padding:2px 1px; }
+  .formula th { font-size:5.8pt; }
+  .num { white-space:normal; }
+  thead { position:static; display:table-header-group; }
+  .subtotal .caption { font-size:8pt; }
+  tr { break-inside:avoid; }
+  * { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+}
+</style>
+</head>
+<body>
+<div class="toolbar">
+    <span>MS06 · Đơn vị tiền: VNĐ</span>
+    <div><button id="toggleColumns" type="button" aria-expanded="false">Hiện cột đối soát</button>
+    <button type="button" onclick="window.print()">In / Lưu PDF</button></div>
+</div>
+<main>
+<header class="report-head">
+    <img src="https://demo.zilcode.com/media/3/13/7/orit.jpg" alt="ORIT Workforce">
+    <div><h1>BẢNG CHI TIẾT THANH TOÁN PHÍ DỊCH VỤ THEO CHỈ TIÊU CÔNG VIỆC (KPI) CỦA NVTT</h1>
+    <p id="period" role="status">Đang chờ dữ liệu báo cáo…</p><p id="area"></p></div>
+    <img src="https://demo.zilcode.com/media/3/13/7/habeco.jpg" alt="HABECO">
+</header>
+<div class="meta"><span>Đơn vị Cung ứng · Công ty Cổ phần Đầu tư ORIT</span><span>Mẫu số MS06</span></div>
+<div id="detail" class="scroll screen-only"></div>
+<div id="printDetail" class="print-only"></div>
+<p id="notice"></p>
+<details id="summary" class="screen-only"><summary>Tổng hợp theo vị trí</summary><div class="scroll" id="summaryTable"></div></details>
+<div class="signatures"><p><b>NGƯỜI LẬP BIỂU</b></p><p><b>NGƯỜI KIỂM TRA</b></p><p><b>ĐẠI DIỆN ĐƠN VỊ</b></p></div>
+</main>
+<script>
+(function () {
+    var fields = [["A", "STT", "", "(1)"], ["B", "TL/TF", "", "(2)"], ["C", "Họ và tên NVTT", "", "(3)"], ["D", "Mã NLĐ", "", ""], ["E", "Loại hình Điểm bán", "", "(4)"], ["F", "Địa chỉ làm việc của NVTT", "Tên Nhà hàng", "(5)"], ["G", "", "Số nhà", "(6)"], ["H", "", "Đường (tổ, xóm, …)", "(7)"], ["I", "", "Xã/ Phường", "(8)"], ["J", "", "Tỉnh/ Thành", "(9)"], ["K", "Ngày công", "Chỉ tiêu ngày công/ tháng", "(10)"], ["L", "", "Ngày công tính khoán", ""], ["M", "", "Ngày công không tính khoán", "(10)"], ["N", "", "Tổng Ngày công", "(11)"], ["O", "", "Số tiền hỗ trợ", "(12)"], ["P", "Hỗ trợ phụ cấp trên điểm bán", "Hỗ trợ ý thức làm việc", "(13)"], ["Q", "", "Hỗ trợ xăng xe", "(13)"], ["R", "", "Hỗ trợ trang điểm", "(15)"], ["S", "", "Hỗ trợ điện thoại (4G)", "(14)"], ["T", "", "Hỗ trợ theo khu vực", "(15)"], ["U", "", "Số tiền hỗ trợ theo ngày công", "(16)=(13)+(14)+(15)"], ["V", "Hỗ trợ theo sản lượng đạt khoán (KPI 1)", "Định mức", "(17)"], ["W", "", "Thực Đạt", "(18)"], ["X", "", "Tỷ lệ", "(19)"], ["Y", "", "Số tiền hỗ trợ (KPI 1)", "(20)"], ["Z", "Hỗ trợ theo sản lượng trọng điểm (KPI 2)", "Định mức", "(21)"], ["AA", "", "Thực Đạt", "(22)"], ["AB", "", "Tỷ lệ", "(23)"], ["AC", "", "Số tiền hỗ trợ (KPI 2)", "(24)"], ["AD", "Hỗ trợ vượt khoán (KPI 3)", "Sản lượng vượt khoán được tính hỗ trợ", "(25)"], ["AE", "", "Số tiền hỗ trợ (KPI 3)", "(26)"], ["AF", "Tổng hỗ trợ", "", "(27)=Lương cơ bản + phụ cấp + KPI 1–4"], ["AG", "Chi phí chi trả BHXH cho NVTT", "", "(28)"], ["AH", "Kinh phí Công đoàn", "", "(29)"], ["AI", "Chi phí hỗ trợ ngày lương cơ bản", "", "(30)"], ["AJ", "Chi phí hỗ trợ ngày lễ, Tết", "", "(31)"], ["AK", "Tổng chi phí hỗ trợ NVTT", "", "(32)=(27)+(28)+(29)+(30)+(31)+(35)"], ["AL", "Chi phí chi trả BHXH của NVTT", "", "(33)"], ["AM", "Đoàn phí của NVTT", "", "(34)"], ["AN", "Chi phí hỗ trợ ngày sinh nhật", "", "(35)"], ["AO", "Thu nhập chịu thuế", "", "(36)=Tổng thu nhập − phụ cấp không chịu thuế"], ["AP", "Thuế TNCN", "Giảm trừ bản thân", "(37)"], ["AQ", "", "Số người phụ thuộc", "(38)"], ["AR", "", "Giảm trừ người phụ thuộc", "(39)"], ["AS", "", "Tổng giảm trừ", "(40)=(37)+(39)"], ["AT", "", "Thu nhập tính thuế", "(41)=(36)-(33)-(40)"], ["AU", "", "Thuế TNCN", "(42)"], ["AV", "Hỗ trợ thực nhận của PG", "", "(43)=Tổng thu nhập − tổng khấu trừ"], ["AW", "Hỗ trợ ngày lương cơ bản nghỉ phép", "", "(44)"], ["AX", "Hỗ trợ ngày lương cơ bản Quốc tế Lao động 01/05/2026", "", "(45)"], ["AY", "Hỗ trợ ngày lương cơ bản Giải phóng miền Nam 30/04/2026", "", "(45')"], ["AZ", "Thưởng lễ Giỗ tổ Hùng Vương (200,000đ)", "", "(46)"], ["BA", "Thưởng lễ Giải phóng miền Nam (200,000đ)", "", "(46')"], ["BB", "BHXH", "", "(47)"], ["BC", "Tham gia BHXH nơi khác", "", "(48)"], ["BD", "Hỗ trợ ý thức làm việc (làm từ 6 tháng trở lên)", "", "(49)"], ["BE", "Hỗ trợ khu vực (Kok)", "", "(50)"], ["BF", "Tiền sinh nhật", "", "(5)"], ["BG", "Tháng sinh", "", "(52)"], ["BH", "Số tháng đã làm việc", "", "(53)"], ["BI", "Loại hình NVTT", "", ""], ["BJ", "Ngày bắt đầu làm (dd/mm/yyyy)", "", "(54)"], ["BK", "Tỉnh/ Thành (cũ)", "", "(55)"]];
+    var hidden = new Set("D L M P R AY AZ BA".split(" "));
+    var percent = new Set(["X", "AB"]);
+    var textFields = new Set("B C D E F G H I J BB BC BD BE BF BI BJ BK".split(" "));
+    var noSum = new Set(["A", "BG", "BH"]);
+    var numeric = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+    var widths = { A:36, B:128, C:195, D:105, E:60, F:145, G:55, H:120, I:115, J:90,
+        K:67, L:70, M:70, N:75, O:105, P:95, Q:92, R:90, S:100, T:95, U:110,
+        V:64, W:64, X:60, Y:100, Z:64, AA:64, AB:60, AC:100, AD:82, AE:103,
+        AF:116, AG:113, AH:98, AI:108, AJ:108, AK:122 };
+    var extra = [
+        ["BL", "KPI 4", "", ""], ["BM", "Giảm trừ khác", "", ""],
+        ["BN", "Ghi nhận chuyển", "", ""], ["BO", "Trạng thái đối soát", "", ""]
+    ];
+    textFields.add("BO");
+    var model, full = false, layout = "";
+    var toggle = document.getElementById("toggleColumns");
+
+    function node(parent, tag, value, className) {
+        var el = document.createElement(tag);
+        if (value != null) el.textContent = value;
+        if (className) el.className = className;
+        parent.appendChild(el);
+        return el;
+    }
+
+    function valid(value) { return typeof value === "number" && Number.isFinite(value); }
+    function total(row, keys) {
+        return keys.reduce(function (sum, key) { return sum + (valid(row[key]) ? row[key] : 0); }, 0);
+    }
+    function rate(actual, target) { return target > 0 ? actual / target * 100 : null; }
+    function renderValue(key, value) {
+        if (value == null) return "";
+        if (percent.has(key)) return numeric.format(Math.round(value)) + "%";
+        if (valid(value)) return value === 0 && !noSum.has(key) ? "–" : numeric.format(value);
+        return value;
+    }
+    function labels(locations, key) {
+        return Array.from(new Set(locations.map(function (point) { return point[key]; }).filter(Boolean))).join(", ");
+    }
+    function kind(row) {
+        var name = row.role + " " + row.position;
+        if (/moving/i.test(name)) return "moving";
+        if (/part|(^|[\s_])TF(?=$|[\s_])|task[\s_]*force/i.test(name)) return "other";
+        return /cố định|co dinh/i.test(name) || /^BA$/i.test(row.role) ? "fixed" : "other";
+    }
+    function date(value) {
+        return String(value || "").replace(/^(\d{4})-(\d\d)-(\d\d)$/, "$3/$2/$1");
+    }
+    function detail(row) {
+        var type = kind(row), locations = row.locations || [], pay = row.payroll;
+        var record = {
+            source:row, type:type, pending:!!(row.pending || row.error),
+            province:row.province || row.area || "Chưa xác định tỉnh/thị trường",
+            B:row.manager, C:row.name + (row.pending || row.error ? " *" : ""), D:row.code, E:labels(locations,"loaihinh"), F:labels(locations,"tendiemban"),
+            G:labels(locations,"sonha"), H:labels(locations,"duong"), I:labels(locations,"huyen"), J:row.province,
+            BM:row.other, BN:row.transferred,
+            BO:[row.error].concat(row.warnings || []).filter(Boolean).join(" · ") || "Đã tính"
+        };
+        if (!pay) return record;
+        var v = pay.gt, k = pay.k, i = pay.inputs, a = pay.phucap;
+        Object.assign(record, {
+            K:k.k1, N:i.congTong, O:v.luongcoban, S:a.dienThoai, U:a.tong,
+            V:k.k3, W:k.k4, X:k.k3 > 0 ? k.k8 : null, Y:v.kpi1,
+            Z:k.k5, AA:k.k6, AB:k.k5 > 0 ? k.k9 : null, AC:v.kpi2,
+            AD:type === "moving" ? k.k7 : type === "fixed" && k.k3 > 0 ? Math.max(0, k.k4 - k.k3) : null,
+            AE:v.kpi3, AG:pay.cty.bhxh, AH:pay.cty.congdoan, AI:v.hotroluong, AJ:v.letet,
+            AL:pay.tru.bhxh, AM:pay.tru.congdoan, AN:v.sinhnhat, AO:i.thuNhapChiuThue,
+            AP:i.giamTruBanThan, AQ:i.soNPT, AR:i.giamTruNPT, AT:i.thuNhapTinhThue,
+            AU:pay.tru.thuetncn, AV:row.net, AW:v.hotroluong,
+            BB:pay.tru.bhxh > 0 ? "x" : "", BF:v.sinhnhat > 0 ? "x" : "",
+            BG:i.thangSinh || null, BH:i.thamNien, BI:type === "moving" ? null : row.position,
+            BJ:date(i.batDau), BL:v.kpi4
+        });
+        (pay.thu || []).forEach(function (item) {
+            if (!/^pc_/.test(item[0])) return;
+            var label = (item[0] + " " + item[1]).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/đ/g,"d");
+            var key = /y[ _]*thuc|tham[ _]*nien/.test(label) ? "P" :
+                /xang/.test(label) ? "Q" : /trang[ _]*diem/.test(label) ? "R" : /khu[ _]*vuc/.test(label) ? "T" : "";
+            if (key && valid(v[item[0]])) record[key] = (record[key] || 0) + v[item[0]];
+        });
+        record.AF = row.gross - total(record, ["AI","AJ","AN"]);
+        record.AK = row.cost;
+        record.AS = total(record, ["AP","AR"]);
+        return record;
+    }
+
+    function visible(print) {
+        return fields.concat(extra).filter(function (field, i) {
+            return (full && !print) || (i < 37 && !hidden.has(field[0]));
+        });
+    }
+    function fieldLabel(field) {
+        if (field[0] === "AF") return ["Tổng hỗ trợ (gồm KPI 4)", ""];
+        if (field[0] === "AD") {
+            if (layout === "moving") return ["Hỗ trợ tác phong, hình ảnh (KPI 3)", "Điểm KPI 3"];
+            if (layout !== "fixed") return ["Hỗ trợ KPI 3", "Vượt khoán / Điểm KPI 3"];
+        }
+        if (field[0] === "BI" && layout === "moving") return ["Chuyển sang Moving từ ngày", ""];
+        if (field[0] === "BI" && layout === "mixed") return ["Loại hình NVTT / Ngày chuyển Moving", ""];
+        return [field[1], field[2]];
+    }
+    function tone(key) {
+        if (key === "AF" || key === "AK") return "total";
+        if (["AG","AH","AI","AJ"].includes(key)) return "payment";
+        if (fields.findIndex(function (field) { return field[0] === key; }) >= 37 || extra.some(function (field) { return field[0] === key; })) return "audit";
+        return "";
+    }
+    function freeze(cell, key, print) {
+        if (print || !["A","B","C"].includes(key)) return;
+        cell.classList.add("frozen");
+        cell.style.left = ({ A:0, B:widths.A, C:widths.A + widths.B })[key] + "px";
+    }
+    function dataCell(tr, key, value, print) {
+        var cls = tone(key) + (key === "C" || key === "AV" ? " result" : "") +
+            (valid(value) && key !== "A" ? " num" : key === "A" ? " center" : "");
+        var td = node(tr,"td",renderValue(key,value),cls);
+        freeze(td,key,print);
+        return td;
+    }
+    function subtotal(rows, key) {
+        var included = rows.filter(function (r) { return key === "BN" || !r.pending; });
+        if (key === "X" || key === "AB") {
+            var target = key === "X" ? "V" : "Z", actual = key === "X" ? "W" : "AA";
+            return rate(included.reduce(function (sum,r) { return sum + total(r,[actual]); },0),
+                included.reduce(function (sum,r) { return sum + total(r,[target]); },0));
+        }
+        if (key === "AD" && (layout !== "fixed" || included.some(function (r) { return r.type !== "fixed"; }))) return null;
+        if (textFields.has(key) || noSum.has(key)) return null;
+        var values = included.map(function (r) { return r[key]; }).filter(valid);
+        return values.length ? values.reduce(function (sum,v) { return sum + v; },0) : null;
+    }
+    function draw(target, rows, print) {
+        var columns = visible(print), table = node(target,"table",null,"sheet");
+        var colgroup = node(table,"colgroup");
+        var width = columns.reduce(function (sum, f) { return sum + (widths[f[0]] || (f[0] === "BO" ? 260 : 105)); }, 0);
+        if (!print) table.style.width = width + "px";
+        columns.forEach(function (f) {
+            var col = node(colgroup,"col"), w = widths[f[0]] || (f[0] === "BO" ? 260 : 105);
+            col.style.width = print ? (w * 100 / width) + "%" : w + "px";
+        });
+        var thead = node(table,"thead"), first = node(thead,"tr"), second = node(thead,"tr"), formula = node(thead,"tr",null,"formula");
+        var activeGroup = null, groupHeader = "", formulaCount = 0;
+        columns.forEach(function (field) {
+            var key = field[0], label = fieldLabel(field), group = label[1] ? label[0] || groupHeader : "";
+            if (label[0]) groupHeader = label[0];
+            if (label[1]) {
+                if (!activeGroup || activeGroup.textContent !== group) activeGroup = node(first,"th",group,tone(key));
+                else activeGroup.colSpan += 1;
+                node(second,"th",label[1],tone(key));
+            } else {
+                activeGroup = null;
+                var th = node(first,"th",label[0],tone(key));
+                th.rowSpan = 2;
+                freeze(th,key,print);
+            }
+            if (field[3]) formulaCount++;
+            freeze(node(formula,"th",field[3],tone(key)),key,print);
+        });
+        if (!formulaCount) formula.remove();
+        var body = node(table,"tbody"), rowNumber = 0, sections = new Map();
+        rows.forEach(function (row) {
+            if (!sections.has(row.province)) sections.set(row.province, []);
+            sections.get(row.province).push(row);
+        });
+        function lineTotal(text, group) {
+            var tr = node(body,"tr",null,"subtotal"), split = columns.findIndex(function (f) { return f[0] === "K"; });
+            node(tr,"td",text,"caption").colSpan = split;
+            columns.slice(split).forEach(function (f) { dataCell(tr,f[0],subtotal(group,f[0]),print); });
+        }
+        Array.from(sections.keys()).sort(function (a,b) { return a.localeCompare(b,"vi"); }).forEach(function (province) {
+            var group = sections.get(province).sort(function (a,b) {
+                return String(a.C || "").localeCompare(String(b.C || ""),"vi") ||
+                    String(a.D || "").localeCompare(String(b.D || ""));
+            });
+            group.forEach(function (record) {
+                var tr = node(body,"tr");
+                record.A = ++rowNumber;
+                if (record.pending) { tr.className = "pending"; tr.title = record.BO; }
+                columns.forEach(function (f) { dataCell(tr,f[0],record[f[0]],print); });
+            });
+            lineTotal("TỔNG " + province.toLocaleUpperCase("vi-VN"),group);
+        });
+        if (rows.length) lineTotal("TỔNG CỘNG",rows);
+    }
+    function render() {
+        var rows = model.rows.map(detail), types = new Set(rows.map(function (r) { return r.type; }));
+        layout = types.size === 1 ? rows[0].type : "mixed";
+        var period = model.filters;
+        document.getElementById("period").textContent = "THÁNG " + String(period.month).padStart(2,"0") + " NĂM " + period.year;
+        document.getElementById("area").textContent = "Khu vực: " + (period.areaLabel || period.area || "Tất cả");
+        var detailEl = document.getElementById("detail"), printEl = document.getElementById("printDetail");
+        detailEl.replaceChildren();
+        printEl.replaceChildren();
+        draw(detailEl, rows, false);
+        draw(printEl, rows, true);
+        var groups = new Map();
+        rows.forEach(function (r) {
+            if (!groups.has(r.source.role)) groups.set(r.source.role, []);
+            groups.get(r.source.role).push(r);
+        });
+        var box = document.getElementById("summaryTable");
+        box.replaceChildren();
+        var table = node(box,"table"), th = node(node(table,"thead"),"tr");
+        ["Vị trí","Số NV","Cần đối soát","Tổng hỗ trợ","Tổng chi phí","Thực nhận","Ghi nhận chuyển"].forEach(function (label) { node(th,"th",label); });
+        var tbody = node(table,"tbody");
+        groups.forEach(function (group) {
+            var tr = node(tbody,"tr");
+            [group[0].source.position,group.length,group.filter(function (r) { return r.pending; }).length].forEach(function (v) { node(tr,"td",v); });
+            ["AF","AK","AV","BN"].forEach(function (key) { dataCell(tr,key,subtotal(group,key),true); });
+        });
+        document.getElementById("notice").textContent = rows.length ?
+            "Tổng cộng chỉ gồm các dòng đủ điều kiện tính. Dấu *: dòng cần đối soát, chưa cộng vào tổng lương. Số dòng cần đối soát: " + rows.filter(function (r) { return r.pending; }).length +
+            ". Ô trống có thể là khoản chưa có dữ liệu hoặc chưa áp dụng. Mở cột đối soát để xem chi tiết." :
+            "Không có nhân viên trong kỳ và bộ lọc đã chọn.";
+    }
+    toggle.addEventListener("click",function () {
+        full = !full;
+        toggle.setAttribute("aria-expanded",String(full));
+        toggle.textContent = full ? "Ẩn cột đối soát" : "Hiện cột đối soát";
+        if (model) render();
+    });
+    window.renderMonthlyMS06 = function (value) { model = value; render(); };
+}());
+</script>
+</body>
+</html>

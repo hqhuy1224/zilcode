@@ -197,15 +197,15 @@ var MS01Template = {
     field(tr,"gs","side sig-name",4);
    }else if(day===nDays-2){
     self.cell(tr,"Đại diện Nhà Cung ứng","side sig-title",4);
-   }else if(day===nDays){
-    self.cell(tr,"Nguyễn Thị Việt Hoa","side sig-name",4);
    }else self.cell(tr,"","side",4);
   }
   ["raw","converted"].forEach(function(kind){
    var tr=body.insertRow();tr.className="total "+kind;
    self.cell(tr,kind==="raw"?"TỔNG (keg/chai/lon)":"TỔNG (két/thùng)","",2);
    for(var i=0;i<32;i++){var td=self.cell(tr,"");td.setAttribute("data-total",kind+"-"+i);}
-   self.cell(tr,"","gap");self.cell(tr,"","side",4);
+   self.cell(tr,"","gap");
+   // Use the existing space beside the totals for the name, leaving room to sign above.
+   self.cell(tr,kind==="converted"?"Nguyễn Thị Việt Hoa":"",kind==="converted"?"side sig-name":"side",4);
   });
  },
  init: function () {

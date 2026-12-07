@@ -157,7 +157,7 @@ var DailyChamCongReport = {
                 }
                 if (thiTruong) {
                     data = data.filter(function (rec) {
-                        return String(rec.thitruong == null ? "" : rec.thitruong).trim() === thiTruong;
+                        return String(rec.vung == null ? "" : rec.vung).trim() === thiTruong;
                     });
                 }
                 if (!data.length) {

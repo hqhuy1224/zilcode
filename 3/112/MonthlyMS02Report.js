@@ -37,7 +37,6 @@ var MonthlyMS02Report={
 			//["dulieu","=",chk_Edit.checked?1:0]
 		];
 		//if(n$.user.orgs)where.push(["makhuvuc","in",n$.user.orgs]);
-		// Lọc thị trường trên dữ liệu trả về, giống DailyCheckInoutReport.
 		if(vitrilv=="BA")where.push(["vitrilv","=","BA"]);
 		else if(vitrilv)where.push(["vitrilv","like",vitrilv+"*"]);
 
@@ -59,7 +58,7 @@ var MonthlyMS02Report={
 				return;
 			}
 			if(thiTruongSel)data=data.filter(function(rec){
-				return String(rec.thitruong==null?"":rec.thitruong).trim()===thiTruongSel;
+				return String(rec.vung==null?"":rec.vung).trim()===thiTruongSel;
 			});
 			if(!data.length){
 				NUT.notify("Không có dữ liệu báo cáo!","yellow");
@@ -123,7 +122,7 @@ var MonthlyMS02Report={
 		}
 
 		// ---- 2. Header ----
-		var thitruong=rows[0].thitruong||thiTruongSel||"";
+		var thitruong=rows[0].phankhu||thiTruongSel||"";
 		doc.getElementById("labThangNam").innerHTML="THÁNG "+(thang<10?"0":"")+thang+" NĂM "+nam;
 		doc.getElementById("labThiTruong").innerHTML=esc(thitruong);
 		doc.getElementById("labNgayThang").innerHTML="Hà Nội, ngày........tháng........năm "+nam;

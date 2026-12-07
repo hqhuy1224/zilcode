@@ -261,15 +261,11 @@ var MonthlyMS03Report = {
         }
 
         var cbo = document.getElementById("cbo_ThiTruong");
-        var thiTruong = cbo ? cbo.value : "";
+        var thiTruong = U.str(cbo ? cbo.value : "");
 
-        var thiTruongText = n$.user.orgs
-            ? (n$.user.kvhcnames || "")
-            : (
-                cbo && thiTruong && cbo.selectedIndex >= 0
-                    ? cbo.options[cbo.selectedIndex].text
-                    : "Tất cả"
-            );
+        var thiTruongText = cbo && thiTruong && cbo.selectedIndex >= 0
+            ? cbo.options[cbo.selectedIndex].text
+            : "Tất cả";
 
         var vitrilv = document
             .getElementById("cbo_ViTriLv").value;
@@ -341,9 +337,10 @@ var MonthlyMS03Report = {
             var sanpham = got[2];
             var records = got[3];
 
-            if (thiTruong && !n$.user.orgs) {
+            // Giống MS02: lọc vung trên dữ liệu trả về, không đưa vào where của API.
+            if (thiTruong) {
                 records = records.filter(function (r) {
-                    return U.str(r.thitruong) === U.str(thiTruong);
+                    return U.str(r.vung) === U.str(thiTruong);
                 });
             }
 
@@ -389,6 +386,9 @@ var MonthlyMS03Report = {
                 ctDetails: parts[0],
                 sanpham: sanpham,
                 records: records,
+                phankhu: U.uniq(records.map(function (r) {
+                    return r.phankhu;
+                })).join(", ") || thiTruongText,
                 ms03: parts[1]
             });
 
@@ -761,7 +761,7 @@ var MonthlyMS03Report = {
         return {
             nam: inp.nam,
             thang: inp.thang,
-            thiTruongText: inp.thiTruongText,
+            phankhu: inp.phankhu || inp.thiTruongText,
             regions: regions,
             grand: grand,
             warnings: warnings
@@ -773,7 +773,7 @@ var MonthlyMS03Report = {
 
         var win = NUT.openReportWindow(self,
             "site/" + n$.user.siteid + "/" +
-            n$.app.appid + "/" + self.template + "?v=20261119.2"
+            n$.app.appid + "/" + self.template
         );
 
         if (!win) {
@@ -847,7 +847,7 @@ var MonthlyMS03Report = {
         doc.getElementById("labNam").textContent = m.nam;
 
         doc.getElementById("labThiTruong").textContent =
-            m.thiTruongText || "Tất cả";
+            m.phankhu || "Tất cả";
 
         var nm = m.thang === 12 ? 1 : m.thang + 1;
         var ny = m.thang === 12 ? m.nam + 1 : m.nam;

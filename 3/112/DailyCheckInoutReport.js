@@ -118,7 +118,7 @@ var DailyCheckInoutReport = {
             // Lọc thị trường tại JavaScript
             if (thiTruong) {
                 data = data.filter(function (rec) {
-                    return String(rec.thitruong || "").trim() ===
+                    return String(rec.vung || "").trim() ===
                         String(thiTruong).trim();
                 });
 
