@@ -59,9 +59,9 @@ Mức tiền của BA cố định, Moving, TF hoặc TL phải đọc từ dòn
 
 ## 3. Ngày công và các biến dùng chung
 
-Phiếu cá nhân và MS06 đều đọc `chamcong` theo nhân viên, tháng/năm và `dulieu = 0`. Giá trị tính công là phần số đọc được bằng `parseFloat(chamcong)`; không dùng `cong` của `chamcong_v` để tính lương.
+Phiếu cá nhân và MS06 đều đọc `chamcong_v` theo nhân viên, tháng/năm và `dulieu = 0`. Công đi làm lấy từ trường `cong` do SQL tính theo thời gian Check IN/OUT, không lấy giá trị số trong `chamcong`. Các dòng JOIN trùng được bỏ theo `idchamcong` trước khi cộng công.
 
-Ví dụ: `1` là một công, `0.5` là nửa công; mã chữ `X`, `P`, `NL` không tự sinh công số. `P` và `NL` được xử lý riêng cho phép và lễ. Các dòng cùng ngày được cộng rồi giới hạn trên là một công/ngày. Code không chặn dưới từng giá trị âm, nên dữ liệu công cần được nhập đúng.
+SQL trả `cong = 0` khi chưa Check OUT hoặc thời gian dưới 90 phút; từ 90 đến dưới 240 phút trả `0.5`; từ 240 phút trở lên trả `1`. Các dòng cùng ngày được cộng rồi giới hạn tối đa một công/người/ngày; giá trị âm không được cộng. Mã `P` và `NL` trong `chamcong` vẫn được xử lý riêng cho phép và lễ.
 
 | Ký hiệu trong tài liệu | Ý nghĩa |
 | --- | --- |

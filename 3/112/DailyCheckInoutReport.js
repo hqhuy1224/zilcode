@@ -94,7 +94,7 @@ var DailyCheckInoutReport = {
         NUT.ds.select({
             url: DailyCheckInoutReport.url + "data/chamcong_v",
             where: where,
-            orderby: "manhanvien,madiemban,ngay,lan",
+            orderby: "sttkv,stt,manhanvien,madiemban,ngay,lan",
             limit: 20000
         }, function (res) {
             // if (!res.success || !res.result || !res.result.length) {
@@ -353,7 +353,9 @@ var DailyCheckInoutReport = {
                 var x = groups[a].info;
                 var y = groups[b].info;
 
-                return String(x.manhanvien || "").localeCompare(
+                return (Number(x.sttkv) || 0) - (Number(y.sttkv) || 0) ||
+                    (Number(x.stt) || 0) - (Number(y.stt) || 0) ||
+                    String(x.manhanvien || "").localeCompare(
                     String(y.manhanvien || "")
                 ) || String(x.madiemban || "").localeCompare(
                     String(y.madiemban || "")
@@ -406,12 +408,9 @@ var DailyCheckInoutReport = {
                 addCell(rec.tenthitruong);              // 12 Tỉnh/Thành (cũ)
                 addCell(gioLamViec, "center");       // 13 Giờ làm việc
 
-                /* Ký hiệu chấm công (không còn ca thẳng / ca gãy, một ngày có thể check nhiều lần):
-                   x       : ngày có Check in (hoặc Check out) tại điểm bán này, chỉ đánh MỘT dấu x
-                             dù trong ngày có bao nhiêu lần chấm công.
+                /* Hiển thị giờ Check in/out theo HH:mm; nhiều lần trong ngày thì mỗi giờ một dòng.
                    mã nghỉ : bản ghi báo nghỉ (N, KL, KLO, NL, S, E, KPI...) hiển thị chính mã đó.
                    Ô trống : ngày không có bản ghi chấm công ở điểm bán này.
-                   Rê chuột vào ô x để xem giờ chấm các lần trong ngày.
                    Một bản ghi (không phải báo nghỉ) thiếu giờ đến hoặc giờ về tính 1 vi phạm.
                 */
                 for (var day = 1; day <= soNgay; day++) {
@@ -425,8 +424,6 @@ var DailyCheckInoutReport = {
                     }
 
                     var leaveCodes = [];
-                    var hasIn = false;
-                    var hasOut = false;
                     var inTimes = [];
                     var outTimes = [];
 
@@ -440,12 +437,10 @@ var DailyCheckInoutReport = {
                         }
 
                         if (hasValue(r.thoigianden)) {
-                            hasIn = true;
                             inTimes.push(formatCheckTime(r.thoigianden));
                         }
 
                         if (hasValue(r.thoigianve)) {
-                            hasOut = true;
                             outTimes.push(formatCheckTime(r.thoigianve));
                         }
 
@@ -457,12 +452,14 @@ var DailyCheckInoutReport = {
 
                     var leaveText = leaveCodes.join(",");
 
-                    // Check-in: mã nghỉ nếu có, ngược lại 1 dấu x khi có giờ đến
-                    var tdIn = addCell(leaveText || (hasIn ? "x" : ""), "center");
+                    // Check-in: mã nghỉ nếu có, ngược lại hiển thị giờ đến.
+                    var tdIn = addCell(leaveText || inTimes.join("\n"), "center");
+                    tdIn.style.whiteSpace = "pre-line";
                     tdIn.title = inTimes.join(", ");
 
-                    // Check-out: mã nghỉ nếu có, ngược lại 1 dấu x khi có giờ về
-                    var tdOut = addCell(leaveText || (hasOut ? "x" : ""), "center");
+                    // Check-out: mã nghỉ nếu có, ngược lại hiển thị giờ về.
+                    var tdOut = addCell(leaveText || outTimes.join("\n"), "center");
+                    tdOut.style.whiteSpace = "pre-line";
                     tdOut.title = outTimes.join(", ");
                 }
 

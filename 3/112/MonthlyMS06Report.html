@@ -14,7 +14,7 @@ main { padding:4px; }
 .report-head img { width:100%; max-height:68px; object-fit:contain; }
 h1 { margin:2px 0; font-size:25px; }
 #period,#area { margin:3px 0; font-weight:bold; font-size:20px; }
-.meta { display:flex; justify-content:space-between; gap:12px; padding:5px 2px; border-top:1px solid #ccc; font-weight:bold; }
+.meta { display:flex; justify-content:space-between; gap:12px; padding:5px 2px; font-weight:bold; }
 .scroll { overflow:auto; max-height:70vh; border:1px solid #343d63; }
 table { border-collapse:separate; border-spacing:0; font-size:13px; }
 .sheet { table-layout:fixed; }
@@ -40,7 +40,7 @@ th.frozen { background:#d9d9d9; }
 #summary { padding-top:5px; }
 #summary table { width:max-content; min-width:630px; }
 #summary th { border-top:1px solid #303030; }
-.report-footer { margin-top:0; border:1px solid #303030; border-top:0; break-inside:avoid; }
+.report-footer { margin-top:0; border:1px solid #303030; border-top:0; border-left: none; border-right: none; border-bottom: none; break-inside:avoid; }
 .report-footer p { margin:0; }
 .amount-words { padding:7px 12px 3px; font-size:16px; font-style:italic; border-top:1px solid #303030; }
 .amount-words strong { margin-left:8px; }
@@ -208,6 +208,7 @@ th.frozen { background:#d9d9d9; }
 
     function visible(print) {
         return fields.concat(extra).filter(function (field, i) {
+            if (field[0] === "L" || field[0] === "M") return false;
             return (full && !print) || (i < 37 && !hidden.has(field[0]));
         });
     }

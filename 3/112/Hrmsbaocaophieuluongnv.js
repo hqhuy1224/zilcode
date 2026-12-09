@@ -322,18 +322,26 @@ var HrmsBaoCaoPhieuLuongNV = {
 		// Hợp đồng, mức lương, chấm công, ngày lễ
 		var r = await Promise.all([
 			me.timMucLuong(ma, nam, thang),
-			sel("chamcong", { select: "ngay,chamcong", limit: 1000, where: [["manhanvien", "=", ma], ["nam", "=", nam], ["thang", "=", thang], ["dulieu", "=", 0]] }),
+			sel("chamcong_v", { select: "idchamcong,ngay,chamcong,cong", limit: 20000, where: [["manhanvien", "=", ma], ["nam", "=", nam], ["thang", "=", thang], ["dulieu", "=", 0]] }),
 			sel("ngayle", { select: "idngayle,tenngayle,loaingay,tungay,denngay,hesoluong", limit: 1000 })
 		]);
 		if (r[1] === null || r[2] === null) throw new Error("Không đọc được dữ liệu tính lương (" + me.loiDoc + ").");
 		var ML = r[0], hd = ML.hd, vitri = ML.vitri, muc = ML.muc, bang = ML.bang;
-		var cc = r[1];
+		if (r[1].length >= 20000) throw new Error("Chấm công chạm giới hạn 20000 dòng. Dừng tính lương để tránh thiếu dữ liệu.");
+		var seenAttendance = new Set();
+		var cc = r[1].filter(function (c) {
+			if (c.idchamcong == null || c.idchamcong === "") return true;
+			var id = String(c.idchamcong);
+			if (seenAttendance.has(id)) return false;
+			seenAttendance.add(id);
+			return true;
+		});
 		if (!hd.ngaybatdau) canh.push("Chưa có hợp đồng lao động hiệu lực tháng " + thang + "/" + nam + " nên không tính BHXH, Công đoàn, Sinh nhật và thâm niên = 0.");
 		else if (!(Number(hd.loaihopdong) > 0)) canh.push("Hợp đồng chưa khai loại hợp đồng nên không tính BHXH, Công đoàn.");
 
 		// Ngày công, ngày phép (P)
 		var theoNgay = {};
-		cc.forEach(function (c) { var d = ngayCC(c.ngay); theoNgay[d] = (theoNgay[d] || 0) + (parseFloat(c.chamcong) || 0); });
+		cc.forEach(function (c) { var d = ngayCC(c.ngay); theoNgay[d] = (theoNgay[d] || 0) + Math.max(0, Number(c.cong) || 0); });
 		var nc = Object.keys(theoNgay).reduce(function (s, d) { return s + Math.min(1, theoNgay[d]); }, 0);
 		var ngayMa = function (ma2) { var d = {}; cc.forEach(function (c) { if (String(c.chamcong || "").trim().toUpperCase() === ma2) d[ngayCC(c.ngay)] = 1; }); return d; };
 		var ngayPhep = Object.keys(ngayMa(me.MA_PHEP)).length;
@@ -520,7 +528,7 @@ var HrmsBaoCaoPhieuLuongNV = {
 		V.tntt = Math.round(ct("tntt", "Thu nhập tính thuế"));
 		tru.thuetncn = Math.max(0, Math.round(ct("thuetncn", "Thuế TNCN")));
 
-		return { thu: thu, gt: gt, tru: tru, cty: cty, k: k, chuaAD: chuaAD, thieuKet: thieuKet, vitri: vt.tenvitrilv || vitri, canh: canh };
+		return { thu: thu, gt: gt, tru: tru, cty: cty, k: k, congTong: nc, chuaAD: chuaAD, thieuKet: thieuKet, vitri: vt.tenvitrilv || vitri, canh: canh };
 	},
 
 	// Chọn kỳ diluong
@@ -592,7 +600,7 @@ var HrmsBaoCaoPhieuLuongNV = {
 			return '<em class="' + (p >= 100 ? "dat" : p >= 90 ? "gan" : "chua") + '">' + Math.floor(p) + '%</em>';
 		};
 		var chiSo = k ? '<div class="hpl-chiso">' +
-			'<div><span>Ngày công</span><b>' + so(k.k2) + '</b><small> / ' + so(k.k1) + '</small></div>' +
+			'<div><span>Tổng ngày công</span><b>' + so(kq.congTong ?? 0) + '</b><small> / ' + so(k.k1) + '</small></div>' +
 			'<div><span>Tổng sản lượng (két/thùng)</span><b>' + tron(k.k4) + '</b><small> / ' + tron(k.k3) + '</small>' + phanTram(k.k8, k.k3) + '</div>' +
 			'<div><span>Trọng điểm (két/thùng)</span><b>' + tron(k.k6) + '</b><small> / ' + tron(k.k5) + '</small>' + phanTram(k.k9, k.k5) + '</div></div>' : '';
 		var maNV = rec.manhanvien || me.EMP();
