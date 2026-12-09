@@ -1,5 +1,6 @@
 var MonthlyMS06Report = {
     serviceIndex: 3,
+    domainThiTruong: 1201,
     partner: "HABECO",
     template: "MonthlyMS06Report.html",
     chunkSize: 100,
@@ -21,7 +22,7 @@ var MonthlyMS06Report = {
                 '<tr><td>Năm</td><td><input id="ms06Year" type="number" min="1900" max="9999" style="width:75px" value="' + now.getFullYear() + '"></td>' +
                 '<td>Tháng</td><td><input id="ms06Month" type="number" min="1" max="12" style="width:55px" value="' + (now.getMonth() + 1) + '"></td></tr>' +
                 '<tr><td>Đối tác</td><td colspan="3">HABECO</td></tr>' +
-                '<tr><td>Khu vực</td><td colspan="3"><select id="ms06Area" style="width:100%" disabled><option value="">Đang tải…</option></select></td></tr>' +
+                '<tr><td>Khu vực</td><td colspan="3">' + NUT.outerCboHTML(NUT.domains[this.domainThiTruong].items, "ms06Area") + '</td></tr>' +
                 '<tr><td>Vị trí</td><td colspan="3"><select id="ms06Role" style="width:100%" disabled><option value="">Đang tải…</option></select></td></tr></table>',
             buttons: '<button class="w2ui-btn" onclick="NUT.w2popup.close()">⛌ Close</button>' +
                 '<button id="ms06Export" class="w2ui-btn" disabled onclick="MonthlyMS06Report.runReport()">✔️ Xuất báo cáo</button>',
@@ -34,8 +35,8 @@ var MonthlyMS06Report = {
     loadFilters: async function () {
         try {
             this.filtersReady = false;
-            var rows = await Promise.all([this.select("khuvuc"), this.select("vitrilv")]);
-            [["ms06Area", "makhuvuc", "tenkhuvuc"], ["ms06Role", "mavitrilv", "tenvitrilv"]].forEach(function (spec, index) {
+            var rows = [await this.select("vitrilv")];
+            [["ms06Role", "mavitrilv", "tenvitrilv"]].forEach(function (spec, index) {
                 var field = document.getElementById(spec[0]);
                 if (!field) return;
                 field.replaceChildren(new Option("--Tất cả--", ""));
@@ -103,7 +104,7 @@ var MonthlyMS06Report = {
             this.select("vitrilv"), this.select("loaiphucap"), this.select("diemban"),
             this.select("chucvuhabeco", [["machucvu", "in", "TF','TL"]])
         ]);
-        // The view supplies market labels only. Payroll uses raw chamcong like the employee payslip.
+        // The view supplies market labels and domain regions. Payroll uses raw chamcong like the employee payslip.
         var credits = await this.select("chamcong_v", period.concat(partner));
         var byId = new Map();
         credits.forEach(function (row) {
@@ -119,7 +120,7 @@ var MonthlyMS06Report = {
         ]);
         initial[0] = headers[0].map(function (row) {
             var credit = byId.get(String(row.idchamcong));
-            return Object.assign({}, row, { tenthitruong: credit ? credit.tenthitruong : null });
+            return Object.assign({}, row, { tenthitruong: credit ? credit.tenthitruong : null, vung: credit ? credit.vung : null });
         });
         initial[2] = headers[1];
         var sourced = await Promise.all([
@@ -211,10 +212,14 @@ var MonthlyMS06Report = {
             if (selection.doitac && key(selection.doitac) !== key(self.partner)) continue;
             var area = selection.khuvuc || profile.makhuvuc || (work[0] || {}).makhuvuc;
             var role = selection.vitri || profile.vitrilv;
-            if ((filters.area && key(area) !== key(filters.area)) || (filters.role && key(role) !== key(filters.role))) continue;
+            if (filters.role && key(role) !== key(filters.role)) continue;
 
             var position = (positions.get(key(role)) || [])[0] || {};
             var market = (markets.get(key(area)) || [])[0] || {};
+            // Domain 1201 contains vung values, as in MS02/MS03, rather than makhuvuc codes.
+            var regions = work.map(function (w) { return w.vung; }).filter(function (v) { return key(v); });
+            if (!regions.length && key(market.vung)) regions.push(market.vung);
+            if (filters.area && !regions.some(function (v) { return key(v) === key(filters.area); })) continue;
             var assigned = (managers.get(key(area)) || []).filter(function (m) {
                 return (!m.ngaybatdau || engine.ngayISO(m.ngaybatdau) <= cutoff) &&
                     (!m.ngayketthuc || engine.ngayISO(m.ngayketthuc) >= cutoff);

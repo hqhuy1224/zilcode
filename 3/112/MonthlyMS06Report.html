@@ -40,8 +40,18 @@ th.frozen { background:#d9d9d9; }
 #summary { padding-top:5px; }
 #summary table { width:max-content; min-width:630px; }
 #summary th { border-top:1px solid #303030; }
-.signatures { display:grid; grid-template-columns:repeat(3,1fr); margin:18px 0 0; text-align:center; break-inside:avoid; }
-.signatures p { min-height:72px; }
+.report-footer { margin-top:0; border:1px solid #303030; border-top:0; break-inside:avoid; }
+.report-footer p { margin:0; }
+.amount-words { padding:7px 12px 3px; font-size:16px; font-style:italic; border-top:1px solid #303030; }
+.amount-words strong { margin-left:8px; }
+.signing-date { padding:0 16px 4px; text-align:right; font-style:italic; }
+.signatures { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; padding:0 12px; text-align:center; }
+.signatures section { display:flex; flex-direction:column; align-items:center; min-height:185px; }
+.signatures h2 { margin:0 0 3px; font-size:15px; text-decoration:underline; }
+.signature-name { margin-top:auto !important; padding:0 0 7px; }
+.signature-name strong { display:block; margin-top:4px; font-size:19px; font-style:italic; }
+.form-reference { border-top:1px solid #303030; display:grid; grid-template-columns:1fr 2.3fr 1fr 1.4fr; font-size:12px; text-align:center; padding:2px 0; }
+.toolbar input { font:inherit; margin:0 5px; }
 .print-only { display:none; }
 @media(max-width:740px) {
   .report-head { grid-template-columns:75px minmax(0,1fr) 75px; }
@@ -62,6 +72,12 @@ th.frozen { background:#d9d9d9; }
   .num { white-space:normal; }
   thead { position:static; display:table-header-group; }
   .subtotal .caption { font-size:8pt; }
+  .report-footer { font-size:10pt; }
+  .amount-words { font-size:11pt; }
+  .signatures section { min-height:38mm; }
+  .signatures h2 { font-size:10pt; }
+  .signature-name strong { font-size:13pt; }
+  .form-reference { font-size:8pt; }
   tr { break-inside:avoid; }
   * { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
 }
@@ -70,7 +86,7 @@ th.frozen { background:#d9d9d9; }
 <body>
 <div class="toolbar">
     <span>MS06 · Đơn vị tiền: VNĐ</span>
-    <div><button id="toggleColumns" type="button" aria-expanded="false">Hiện cột đối soát</button>
+    <div><label for="signDate">Ngày ký</label><input id="signDate" type="date"><button id="toggleColumns" type="button" aria-expanded="false">Hiện cột đối soát</button>
     <button type="button" onclick="window.print()">In / Lưu PDF</button></div>
 </div>
 <main>
@@ -83,9 +99,23 @@ th.frozen { background:#d9d9d9; }
 <div class="meta"><span>Đơn vị Cung ứng · Công ty Cổ phần Đầu tư ORIT</span><span>Mẫu số MS06</span></div>
 <div id="detail" class="scroll screen-only"></div>
 <div id="printDetail" class="print-only"></div>
-<p id="notice"></p>
+<p id="notice" class="screen-only"></p>
 <details id="summary" class="screen-only"><summary>Tổng hợp theo vị trí</summary><div class="scroll" id="summaryTable"></div></details>
-<div class="signatures"><p><b>NGƯỜI LẬP BIỂU</b></p><p><b>NGƯỜI KIỂM TRA</b></p><p><b>ĐẠI DIỆN ĐƠN VỊ</b></p></div>
+<footer class="report-footer" id="reportFooter" hidden>
+    <p class="amount-words">Bằng chữ:<strong id="amountWords"></strong></p>
+    <p class="signing-date" id="signingDate"></p>
+    <div class="signatures">
+        <section>
+            <h2>ĐẠI DIỆN NHÀ CUNG ỨNG</h2><p><i>(Ký, họ tên, đóng dấu)</i></p>
+            <p class="signature-name">PHÓ TỔNG GIÁM ĐỐC<strong>Nguyễn Thị Việt Hoa</strong></p>
+        </section>
+        <section><h2>PHÒNG TIẾP THỊ THƯƠNG MẠI</h2><p><i>(Ký, ghi rõ họ tên)</i></p></section>
+        <section><h2>PHÒNG CUNG ỨNG VÀ KHO VẬN</h2><p><i>(Ký, ghi rõ họ tên)</i></p></section>
+    </div>
+    <div class="form-reference">
+        <span>HNB</span><span id="formCode"></span><span>Bh/sđ: 1/0</span><span>Ngày: 04/05/2026</span>
+    </div>
+</footer>
 </main>
 <script>
 (function () {
@@ -274,6 +304,55 @@ th.frozen { background:#d9d9d9; }
         });
         if (rows.length) lineTotal("TỔNG CỘNG",rows);
     }
+    function amountInWords(value) {
+        if (!valid(value)) return "";
+        var amount = Math.round(value);
+        if (amount === 0) return "Không đồng./.";
+        var digits = ["không","một","hai","ba","bốn","năm","sáu","bảy","tám","chín"];
+        var scales = ["","nghìn","triệu","tỷ","nghìn tỷ","triệu tỷ"];
+        var groups = [], remaining = Math.abs(amount);
+        while (remaining > 0) {
+            groups.push(remaining % 1000);
+            remaining = Math.floor(remaining / 1000);
+        }
+        var words = [];
+        for (var j = groups.length - 1; j >= 0; j--) {
+            var group = groups[j];
+            if (!group) continue;
+            var hundreds = Math.floor(group / 100), tens = Math.floor(group / 10) % 10, units = group % 10;
+            if (hundreds || j < groups.length - 1) words.push(digits[hundreds], "trăm");
+            if (tens >= 2) words.push(digits[tens], "mươi");
+            else if (tens === 1) words.push("mười");
+            else if (units && (hundreds || j < groups.length - 1)) words.push("linh");
+            if (units) words.push(units === 1 && tens > 1 ? "mốt" : units === 4 && tens > 1 ? "tư" : units === 5 && tens > 0 ? "lăm" : digits[units]);
+            if (scales[j]) words.push(scales[j]);
+        }
+        var result = (amount < 0 ? "âm " : "") + words.join(" ") + " đồng./.";
+        return result.charAt(0).toUpperCase() + result.slice(1);
+    }
+    var signDate = document.getElementById("signDate"), signPeriod;
+    function renderSigningDate() {
+        var date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(signDate.value);
+        document.getElementById("signingDate").textContent = date ?
+            "Hà Nội, ngày " + date[3] + " tháng " + date[2] + " năm " + date[1] :
+            "Hà Nội, ngày …… tháng …… năm …………";
+    }
+    signDate.addEventListener("input", renderSigningDate);
+    function renderFooter(rows, period) {
+        var footer = document.getElementById("reportFooter");
+        footer.hidden = !rows.length;
+        if (!rows.length) return;
+        document.getElementById("amountWords").textContent = amountInWords(subtotal(rows, "AK"));
+        document.getElementById("formCode").textContent = "Mã hiệu: QT.01/HNB.TM-06/NVTT" + (layout === "moving" ? "-MOVING" : "");
+        var periodKey = period.year + "-" + period.month;
+        if (signPeriod !== periodKey) {
+            signPeriod = periodKey;
+            var next = new Date(period.year, period.month, 15);
+            signDate.value = next.getFullYear() + "-" + String(next.getMonth() + 1).padStart(2, "0") + "-15";
+        }
+        renderSigningDate();
+    }
+
     function render() {
         var rows = model.rows.map(detail), types = new Set(rows.map(function (r) { return r.type; }));
         layout = types.size === 1 ? rows[0].type : "mixed";
@@ -285,6 +364,7 @@ th.frozen { background:#d9d9d9; }
         printEl.replaceChildren();
         draw(detailEl, rows, false);
         draw(printEl, rows, true);
+        renderFooter(rows, period);
         var groups = new Map();
         rows.forEach(function (r) {
             if (!groups.has(r.source.role)) groups.set(r.source.role, []);
