@@ -1,0 +1,80 @@
+CHỐT THÁNG – CÔNG VÀ SẢN LƯỢNG
+
+1. CÀI PHẦN DATABASE
+Ba bảng chot_thang, chot_cong_ct, chot_sanluong_ct đã được tạo theo DDL đã thống nhất.
+Chạy toàn bộ file ChotThangSetup.sql trong SQL Studio trên applicationjs_site.
+Script tạo 3 trigger và view chot_thang_cauhinh_v trong một transaction, không dùng GO.
+Kết quả cuối phải có phienban = 1, san_sang = 1.
+Các trigger ngăn công bố đợt thiếu chi tiết, chốt trùng hai file, hai người chốt đè nhau,
+sửa phiên bản đã xuất/đã chốt, hoặc công vượt 1/người/ngày trong đợt.
+Chưa thực thi script này trên DB thật trong phiên phát triển.
+
+2. ĐĂNG KÝ TOOL TRONG ZILCODE
+Ứng dụng: site 3, app 112 (BA_PMNS), dữ liệu service số 3.
+Tên chức năng/menu: Chốt tháng – Công và sản lượng.
+Execname: HrmsChotThang
+File: site/3/112/HrmsChotThang.js
+File dùng chung: site/3/112/ChotThangData.js (nạp tự động).
+Chỉ cấp quyền tạo/xác nhận đợt cho bộ phận chốt số liệu.
+Quyền đọc/ghi API phải được cấu hình trên server; ẩn menu hoặc kiểm tra Tag trên giao diện
+không thay thế kiểm soát quyền của dịch vụ dữ liệu.
+Kiểm tra service 3 truy cập được data/chot_thang, data/chot_cong_ct,
+data/chot_sanluong_ct và data/chot_thang_cauhinh_v.
+Nếu Zilcode yêu cầu đăng ký bảng/view vào ứng dụng, đăng ký đúng các tên trên.
+Người xem báo cáo cần quyền đọc số chốt phù hợp; tài khoản nhân viên chỉ được đọc phạm vi của mình.
+
+3. XUẤT HAI FILE
+Mở tool, chọn năm, tháng và một khu vực (Domain 1201 – khuvuc.vung).
+Bấm Tạo đợt và xuất 2 file Excel. Cho phép tải nhiều file trong Chrome khi được hỏi.
+Tool đọc chấm công dulieu=0, loại JOIN trùng, giới hạn 1 công/người/ngày,
+đọc tồn đầu/nhập/tồn cuối theo quy tắc Daily và quy đổi từng mã sản phẩm bằng sanpham.ket.
+Tool lưu ảnh chụp số liệu trong 2 bảng chi tiết. Đợt đầy đủ chuyển sang CHO_XAC_NHAN.
+Excel có sheet Nhập số chốt: từng nhân viên/điểm bán/sản phẩm và các ngày trong tháng.
+Hai file này là mẫu nhập lại, không phải nút xuất Excel cũ của report HTML.
+Danh mục mã sản phẩm khớp các cột HABECO của DailySanLuongReport hiện tại;
+mã mới cần được bổ sung vào cấu hình báo cáo/tool trước khi chốt.
+
+4. KHÁCH HÀNG CHỈNH EXCEL
+Chỉ sửa ô ngày màu vàng. Không thêm/xóa dòng hoặc sửa các mã định danh.
+Công: 0, 0.5 hoặc 1. Sản lượng: số không âm theo KET_THUNG (quy cách ghi từng dòng).
+Mỗi mã sản phẩm là một dòng riêng, kể cả Trúc Bạch chai/lon đang gộp trên Daily.
+Số 0 là chốt bằng 0. Ô trống giữ số gốc tại đợt xuất.
+Tổng trong Excel dùng SUM; khi nhập, phần mềm tự kiểm tra và tính lại các tổng.
+Giữ định dạng .xlsx; không đổi thành CSV/XLS hoặc chèn công thức vào ô ngày.
+
+5. NHẬP VÀ XÁC NHẬN
+Chọn đúng tháng/khu vực và đủ 2 file cùng một đợt, bấm Đọc file và đối chiếu.
+Tool kiểm tra mã đợt, kỳ, khu vực, nhân viên, điểm bán, SKU, đơn vị, quy cách,
+dòng thiếu/trùng, giá trị ô ngày, tổng công và thay đổi của nguồn kể từ lúc xuất.
+Các ô khác số gốc được trình bày trước khi xác nhận. Bảng xem tối đa 1.000 thay đổi;
+thông báo ghi tổng số thay đổi và khi vượt giới hạn hiển thị.
+Bấm Xác nhận chốt công và sản lượng để tạo một phiên bản NHAP mới, ghi đủ 2 bảng
+chi tiết rồi mới công bố DA_CHOT. Bản xuất và các phiên bản cũ được giữ nguyên.
+Nếu mất mạng/lỗi giữa chừng, bản mới chưa công bố vẫn ở NHAP; không tự cộng thêm.
+Kiểm tra trạng thái trên DB trước khi thử lại sau lỗi mạng.
+SHA-256 của hai file được lưu để nhận diện nhập trùng. Không tải nội dung file lên kho
+lưu trữ: các cột đường dẫn file để NULL; hãy lưu file nguồn theo quy trình nội bộ.
+
+6. CÁCH CÁC BÁO CÁO ĐỌC
+Theo từng vùng/tháng, chỉ đọc phiên bản DA_CHOT có phienban lớn nhất.
+Mỗi dòng chi tiết đã chốt dùng COALESCE(giá trị chốt, số gốc của đợt xuất).
+Không có dòng chốt thì đọc dữ liệu ghi nhận hiện tại.
+DailyChamCongReport: công theo từng ngày, tổng không quá 1/người/ngày.
+DailySanLuongReport: số bán từng ngày, tổng tuần (tối đa 5 tuần), tháng và KPI.
+MonthlyMS01Report, MonthlyMS03Report, màn tổng hợp nhân viên, MS06 và phiếu lương
+cá nhân cũng đọc công/sản lượng đã chốt. Công thức mức lương giữ nguyên.
+Giờ vào/ra, ảnh và tồn đầu/nhập/tồn cuối gốc không bị sửa.
+Các dòng báo cáo được bổ sung trong bộ nhớ cho ngày khách thêm công/sản lượng;
+không tạo bản ghi Check IN/OUT giả trong DB.
+
+7. NGHIỆM THU TRƯỚC KHI DÙNG THẬT
+Thử một khu vực/tháng trên môi trường thử nghiệm:
+- Đổi 0.5 công thành 1; đổi 2 két thành 3; thêm công/sản lượng vào ngày đang bằng 0.
+- Chốt một ô về 0 và để trống một ô khác.
+- Đối chiếu hai Daily, tổng tuần/tháng, MS01/MS03, KPI, MS06 và phiếu lương.
+- Nhập lại cùng 2 file: không tạo số chốt trùng.
+- Thử file sai tháng, sửa mã, thêm/xóa dòng, công vượt 1, thay đổi nguồn và lỗi giữa chừng.
+- Kiểm tra bằng tài khoản nhân viên: chỉ thấy dữ liệu của chính mình.
+- Kiểm tra kiểu bigint identity API trả về và quyền đọc/ghi 3 bảng/view mới.
+Kiểm thử tự động đã dùng mô phỏng API/workbook; chưa mở Chrome hoặc chạy SQL/Excel
+nhị phân trên server thật trong phiên này. Cần nghiệm thu luồng tải/nhập .xlsx thực tế.

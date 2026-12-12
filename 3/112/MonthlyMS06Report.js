@@ -90,22 +90,23 @@ var MonthlyMS06Report = {
     },
 
     loadData: async function (year, month) {
+        if (typeof ChotThangData === 'undefined') await import('./ChotThangData.js');
+        var closed = await ChotThangData.load(NUT.services[this.serviceIndex].url, year, month);
         var period = [["nam", "=", year], ["thang", "=", month]];
         var partner = [["madoitac", "=", this.partner]];
         var first = year + "-" + String(month).padStart(2, "0") + "-01";
         var last = first.slice(0, -2) + new Date(year, month, 0).getDate();
         var initial = await Promise.all([
             this.select("chamcong", period.concat(partner, [["dulieu", "=", 0]]), "idchamcong"),
-            this.select("ba_hopdong", partner.concat([["ngaybatdau", "<=", last],
-                ["or", ["ngayketthuc", "is", null], ["ngayketthuc", ">=", first]],
-                ["or", ["ngaythoiviec", "is", null], ["ngaythoiviec", ">=", first]]])),
+            this.select("ba_hopdong", [["ngaybatdau", "<=", last],
+                ["or", ["ngayketthuc", "is", null], ["ngayketthuc", ">=", first]]]),
             this.select("chitieu", period.concat(partner)),
             this.select("bangluong"), this.select("ngayle"), this.select("khuvuc"),
             this.select("vitrilv"), this.select("loaiphucap"), this.select("diemban"),
             this.select("chucvuhabeco", [["machucvu", "in", "TF','TL"]])
         ]);
         var active = await this.selectIn("ba_ungvien", "mauv", initial[1].map(function (h) { return h.manhanvien; }));
-        var employees = initial[0].concat(initial[2], active).map(function (r) { return r.manhanvien; });
+        var employees = initial[0].concat(initial[2], active, closed.cong).map(function (r) { return r.manhanvien; });
         // HABECO determines the cohort. For each employee, read the same monthly
         // attendance and targets as the payslip, whose queries have no partner filter.
         var headers = await Promise.all([
@@ -126,7 +127,9 @@ var MonthlyMS06Report = {
         initial[2] = headers[1];
         var sourced = await Promise.all([
             this.selectIn("ba_ungvien", "manhanvien", employees),
-            this.selectIn("diluong", "manhanvien", employees, period),
+            // Phiếu lương cá nhân chọn kỳ đi lương gần nhất, không chỉ đúng
+            // tháng đang xem. Nạp toàn bộ các kỳ để MS06 áp dụng cùng quy tắc.
+            this.selectIn("diluong", "manhanvien", employees),
             this.selectIn("chitieu_ct", "idchitieu", initial[2].map(function (r) { return r.idchitieu; })),
             this.selectIn("chamcong_ct", "idchamcong", initial[0].map(function (r) { return r.idchamcong; }), [], "idchamcongct"),
             this.selectIn("mucluong", "idbangluong", initial[3].map(function (r) { return r.idbangluong; })),
@@ -139,6 +142,7 @@ var MonthlyMS06Report = {
             this.selectIn("sanpham", "masanpham", sourced[3].map(function (r) { return r.masanpham; }))
         ]);
         return {
+            chot: closed, reportChamcong: ChotThangData.attendance(headers[2], ChotThangData.scoped(closed)),
             employees: employees, chamcong: initial[0], chamcong_v: headers[2], chitieu: initial[2], bangluong: initial[3],
             ngayle: initial[4], khuvuc: initial[5], vitrilv: initial[6], loaiphucap: initial[7],
             diemban: initial[8], chucvuhabeco: initial[9], ba_ungvien: sourced[0], diluong: sourced[1],
@@ -155,6 +159,26 @@ var MonthlyMS06Report = {
             map.get(id).push(row);
         });
         return map;
+    },
+
+    latestTransfer: function (rows, year, month) {
+        var period = Number(year) * 12 + Number(month);
+        var key = function (row) { return Number(row.nam) * 12 + Number(row.thang); };
+        var eligible = rows.filter(function (row) {
+            var value = key(row);
+            return Number.isFinite(value) && value <= period;
+        });
+        if (!eligible.length) return { rows: [], record: null };
+        var latest = Math.max.apply(null, eligible.map(key));
+        var same = eligible.filter(function (row) { return key(row) === latest; });
+        same.sort(function (a, b) { return (Number(a.lan) || 0) - (Number(b.lan) || 0); });
+        var record = Object.assign({}, same[same.length - 1]);
+        ["sotien", "bhxh", "congdoan", "thuetncn", "giamtrukhac"].forEach(function (field) {
+            record[field] = same.reduce(function (total, row) {
+                return total + (Number(row[field]) || 0);
+            }, 0);
+        });
+        return { rows: same, record: record };
     },
 
     cachedSelect: function (data) {
@@ -183,8 +207,9 @@ var MonthlyMS06Report = {
 
     buildModel: async function (data, filters) {
         var self = this, key = self.key, engine = self.createPayrollEngine(self.cachedSelect(data));
+        engine.closed = data.chot;
         var people = self.index(data.ba_ungvien, "manhanvien");
-        var attendance = self.index(data.chamcong, "manhanvien");
+        var attendance = self.index(data.reportChamcong || data.chamcong, "manhanvien");
         var transfers = self.index(data.diluong, "manhanvien");
         var positions = self.index(data.vitrilv, "mavitrilv");
         var markets = self.index(data.khuvuc, "makhuvuc");
@@ -202,7 +227,9 @@ var MonthlyMS06Report = {
             var profiles = people.get(id) || [];
             var profile = profiles.find(function (p) { return p.status === "OFFICIAL"; }) || profiles[0] || {};
             var work = attendance.get(id) || [];
-            var payout = transfers.get(id) || [];
+            var transfer = self.latestTransfer(transfers.get(id) || [], filters.year, filters.month);
+            var payout = transfer.rows;
+            var payoutRecord = transfer.record;
             var selection, error;
             try {
                 selection = await engine.timMucLuong(code, filters.year, filters.month);
@@ -235,9 +262,12 @@ var MonthlyMS06Report = {
                 area: market.tenkhuvuc || area || "",
                 province: Array.from(new Set(work.map(function (w) { return w.tenthitruong; }).filter(Boolean))).join(" · "),
                 manager: manager.hoten || "", locations: locations,
-                transferred: payout.length ? sum(payout, "sotien") : null, warnings: []
+                transferred: payoutRecord ? Number(payoutRecord.sotien) || 0 : null, warnings: []
             };
             if (payout.length > 1) row.warnings.push("Có " + payout.length + " dòng đi lương. Số ghi nhận là tổng sotien theo cách của phiếu cá nhân.");
+            if (payoutRecord && (Number(payoutRecord.nam) !== Number(filters.year) || Number(payoutRecord.thang) !== Number(filters.month))) {
+                row.warnings.push("Đang dùng bản đi lương gần nhất tháng " + payoutRecord.thang + "/" + payoutRecord.nam + ".");
+            }
             if (!work.length) {
                 row.warnings.push("Kỳ này chưa có dữ liệu chấm công.");
                 row.pending = true;
@@ -246,12 +276,12 @@ var MonthlyMS06Report = {
                 row.warnings.push("Chưa xác nhận được đối tác từ hợp đồng trong kỳ.");
                 row.pending = true;
             }
-            if (!payout.length) {
+            if (!payoutRecord) {
                 row.warnings.push("Chưa có dữ liệu đi lương trong kỳ. Phiếu lương cá nhân để trống các khoản thu, khấu trừ.");
                 row.pending = true;
             }
             if (error) row.error = error;
-            if (!error && payout.length) {
+            if (!error && payoutRecord) {
                 try {
                     row.salarySource = {
                         idbangluong: selection.bang.idbangluong,
@@ -285,7 +315,7 @@ var MonthlyMS06Report = {
                     }
                     row.payroll = pay;
                     row.gross = sum(pay.thu.map(function (item) { return { amount: pay.gt[item[0]] }; }), "amount");
-                    row.other = sum(payout, "giamtrukhac");
+                    row.other = Number(payoutRecord.giamtrukhac) || 0;
                     row.deduction = sum([pay.tru], "bhxh") + sum([pay.tru], "congdoan") + sum([pay.tru], "thuetncn") + row.other;
                     row.net = row.gross - row.deduction;
                     row.cost = row.gross + (pay.cty.bhxh || 0) + (pay.cty.congdoan || 0);
@@ -362,6 +392,7 @@ var MonthlyMS06Report = {
     // Giữ công thức của Hrmsbaocaophieuluongnv.js trong bản build.
     // Mỗi báo cáo dùng một bộ dữ liệu đã tải theo lô, độc lập với popup phiếu cá nhân.
     createPayrollEngine: function (select) {
+        var reportPartner = this.partner;
         var engine = {
             sel: select,
             // Công thức tính theo cấu hình mức lương đã chọn. Ô bắt buộc để trống cần đối soát.
@@ -497,15 +528,15 @@ var MonthlyMS06Report = {
                 if (r[0] === null || r[2] === null) throw new Error("Không đọc được dữ liệu tính lương (" + me.loiDoc + ").");
                 // ba_hopdong.manhanvien lưu ID ứng viên (ba_ungvien.mauv), không phải mã nhân viên
                 var dsMauv = r[0].map(function (x) { return x.mauv; }).filter(function (x) { return x != null && x !== ""; }).map(Number);
-                r[1] = dsMauv.length ? await sel("ba_hopdong", { select: "ngaybatdau,ngayketthuc,ngaythoiviec,vitrilv,makhuvuc,madoitac,loaihopdong", limit: 1000, where: ["manhanvien", "in", dsMauv] }) : [];
+                r[1] = dsMauv.length ? await sel("ba_hopdong", { select: "ngaybatdau,ngayketthuc,vitrilv,makhuvuc,loaihopdong", limit: 1000, where: ["manhanvien", "in", dsMauv] }) : [];
                 if (r[1] === null) throw new Error("Không đọc được hợp đồng (" + me.loiDoc + ").");
                 var uv = r[0].filter(function (x) { return x.status === "OFFICIAL"; })[0] || r[0][0] || {};
                 // Hợp đồng tính lương
                 var hdAll = r[1].filter(function (h) { var b = ngay(h.ngaybatdau); return b && b <= cuoi; });
                 var conHan = function (h) { var k = ngay(h.ngayketthuc); return !k || k >= dau ? 1 : 0; };
-                var hd = hdAll.filter(function (h) { var t = ngay(h.ngaythoiviec); return !t || t >= dau; })
+                var hd = hdAll.slice()
                     .sort(function (a, b) { return (conHan(b) - conHan(a)) || (ngay(b.ngaybatdau) < ngay(a.ngaybatdau) ? -1 : 1); })[0] || {};
-                var vitri = hd.vitrilv || uv.vitrilv, khuvuc = hd.makhuvuc || uv.makhuvuc || "", doitac = hd.madoitac || "";
+                var vitri = hd.vitrilv || uv.vitrilv, khuvuc = hd.makhuvuc || uv.makhuvuc || "", doitac = reportPartner;
                 function selectionError(message) {
                     var error = new Error(message);
                     error.selection = { vitri: vitri, khuvuc: khuvuc, doitac: doitac };
@@ -613,10 +644,18 @@ var MonthlyMS06Report = {
                         throw new Error("Cần đối soát ngày công: ID " + id + " thiếu giờ đến hoặc giờ về nhưng có công trong chamcong_v.");
                     }
                     congTheoId.delete(id);
-                    return credit;
+                    return Object.assign({}, c, credit);
                 });
                 if (congTheoId.size) {
                     throw new Error("Cần đối soát ngày công: ID " + congTheoId.keys().next().value + " trong view thiếu dòng chấm công gốc.");
+                }
+                if (me.closed && me.closed.headers.length) {
+                    cc = ChotThangData.payrollDays(r[3].map(function (c) {
+                        var credit = cc.find(function (v) { return String(v.idchamcong) === String(c.idchamcong); });
+                        return Object.assign({}, c, {cong: credit.cong});
+                    }), me.closed, ma, nam, thang).map(function (c) {
+                        return Object.assign({}, c, {ngay: ngayCC(c.ngay), chamcong: maChamCong(c.chamcong)});
+                    });
                 }
                 if (!hd.ngaybatdau) canh.push("Chưa có hợp đồng lao động hiệu lực tháng " + thang + "/" + nam + " nên không tính BHXH, Công đoàn, Sinh nhật và thâm niên = 0.");
                 else if (!(Number(hd.loaihopdong) > 0)) canh.push("Hợp đồng chưa khai loại hợp đồng nên không tính BHXH, Công đoàn.");
@@ -629,7 +668,7 @@ var MonthlyMS06Report = {
                 var ngayPhep = Object.keys(ngayMa(me.MA_PHEP)).length;
 
                 // Ngày lễ trong tháng theo bảng ngayle, chỉ tính khi đã làm đủ LE_THANG tháng; dsLe[ngày] = hệ số
-                var hdTu = "", hdDen = ngay(hd.ngaythoiviec), dsLe = {};
+                var hdTu = "", dsLe = {};
                 if (ML.batDauSom) {
                     var bs = ML.batDauSom.split("-").map(Number), du = new Date(bs[0], bs[1] - 1 + me.LE_THANG, bs[2]);
                     if (du.getDate() !== bs[2]) du = new Date(bs[0], bs[1] + me.LE_THANG, 0);   // EDATE
@@ -643,7 +682,7 @@ var MonthlyMS06Report = {
                     for (var i = 0; i < 400; i++, d.setDate(d.getDate() + 1)) {
                         var k = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
                         if (k > den || k > cuoi) break;
-                        if (k < dau || (hdTu && k < hdTu) || (hdDen && k > hdDen)) continue;
+                        if (k < dau || (hdTu && k < hdTu)) continue;
                         dsLe[k] = Math.max(dsLe[k] || 0, heso);
                     }
                 });
@@ -689,7 +728,7 @@ var MonthlyMS06Report = {
                     sel("loaiphucap", { limit: 1000 }),
                     sel("vitrilv", { select: "mavitrilv,tenvitrilv", where: ["mavitrilv", "=", vitri] }),
                     sel("chitieu", { select: "idchitieu", limit: 1000, where: [["manhanvien", "in", dsNV], ["nam", "=", nam], ["thang", "=", thang]] }),
-                    sel("chamcong", { select: "idchamcong", limit: 5000, where: [["manhanvien", "in", dsNV], ["nam", "=", nam], ["thang", "=", thang], ["dulieu", "=", 0]] })
+                    sel("chamcong", { select: "idchamcong,manhanvien,madiemban,nam,thang,ngay", limit: 5000, where: [["manhanvien", "in", dsNV], ["nam", "=", nam], ["thang", "=", thang], ["dulieu", "=", 0]] })
                 ]);
                 if (r2.some(function (x) { return x === null; })) throw new Error("Không đọc được phụ cấp/sản lượng.");
                 var idCT = r2[3].map(function (x) { return x.idchitieu; }), idCC = r2[4].map(function (x) { return x.idchamcong; });
@@ -712,6 +751,9 @@ var MonthlyMS06Report = {
                     if (it.c != null) ban[it.sp] = (ban[it.sp] || 0) + Math.max(0, n(it.a) + n(it.n) - it.c);
                 });
                 var dsSP = Object.keys(ban), ket = {};
+                if (me.closed) ChotThangData.scoped(me.closed, ma).sanluong.forEach(function (c) {
+                    if (!dsSP.includes(c.masanpham)) dsSP.push(c.masanpham);
+                });
                 if (dsSP.length) {
                     var sp = await sel("sanpham", { select: "masanpham,ket", limit: 5000, where: ["masanpham", "in", dsSP] });
                     (sp || []).forEach(function (x) { ket[x.masanpham] = n(x.ket); });
@@ -719,8 +761,12 @@ var MonthlyMS06Report = {
                 var dat = 0, datTD = 0, thieuKet = [];
                 dsSP.forEach(function (m) {
                     if (!(ket[m] > 0)) thieuKet.push(m);
-                    var v = ket[m] > 0 ? ban[m] / ket[m] : ban[m]; dat += v; if (td[m]) datTD += v;
+                    var v = ket[m] > 0 ? n(ban[m]) / ket[m] : n(ban[m]); dat += v; if (td[m]) datTD += v;
                 });
+                if (me.closed && me.closed.headers.length) {
+                    var adjustment = ChotThangData.salesAdjustment(r2[4], r3[1], me.closed, ma, ket, td);
+                    dat += adjustment.total; datTD += adjustment.focus;
+                }
                 var lam = function (v) { return Math.round(v * 100) / 100; };
                 // Ngày công hiển thị / dùng cho KPI: không tính ngày đi làm lễ (đã trả ở Lễ tết), tối đa bằng công chuẩn
                 var k = { k1: me.CONG_CHUAN, k2: Math.min(me.CONG_CHUAN, Math.max(0, nc - congLeLam)), k3: lam(khoan), k4: lam(dat), k5: lam(khoanTD), k6: lam(datTD), k7: me.DIEM_TAC_PHONG };

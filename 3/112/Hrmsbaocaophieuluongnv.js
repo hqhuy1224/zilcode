@@ -10,18 +10,18 @@ var HrmsBaoCaoPhieuLuongNV = {
 		["pctrangdiem", "Phụ cấp trang điểm"], ["pcdienthoai", "Phụ cấp điện thoại"], ["pckhuvuc", "Phụ cấp khu vực"],
 		["kpi1", "KPI 1"], ["kpi2", "KPI 2"], ["kpi3", "KPI 3"], ["sinhnhat", "Sinh nhật"],
 		["letet", "Ngày lễ"], ["hotroluong", "Hỗ trợ"]],
-	THU_TRONG: [["luongcoban", "Lương cơ bản"], ["phucap", "Phụ cấp"], ["kpi1", "KPI 1"], ["kpi2", "KPI 2"], ["kpi3", "KPI 3"], ["letet", "Ngày lễ"], ["sinhnhat", "Sinh nhật"]],   // phiếu trống khi chưa có diluong
+	THU_TRONG: [["luongcoban", "Lương cơ bản"], ["phucap", "Phụ cấp"], ["kpi1", "KPI 1"], ["kpi2", "KPI 2"], ["kpi3", "KPI 3"], ["letet", "Ngày lễ"], ["sinhnhat", "Sinh nhật"]],
 	TRU: [["bhxh", "BHXH"], ["congdoan", "Công đoàn"], ["thuetncn", "Thuế TNCN"], ["giamtrukhac", "Giảm trừ khác"]],
 
 	LUUY: ["Những trường hợp không đóng bảo hiểm (giao khoán, dịch vụ, thử việc, không đủ ngày công,…) trích trừ 10% thuế TNCN khi tổng thu nhập từ 5.000.000đ.",
 		"Chi trả BHYT đối với người lao động chưa đủ công để đóng BHXH."],
-	LUUY_MUC: {},
 
 	// Giao diện
 	css: function () {
 		return '<style>' +
 			'.w2ui-popup:has(.hpl-wrap) .w2ui-popup-title,.w2ui-popup:has(.hpl-wrap) .w2ui-popup-title-btns{display:none!important}.w2ui-popup:has(.hpl-wrap) .w2ui-box,.w2ui-popup:has(.hpl-wrap) .w2ui-popup-body{top:0!important}' +
 			'.hpl-ten{display:flex;align-items:center;flex-wrap:wrap;gap:10px;min-width:0;padding:6px 14px;border-radius:10px;background:linear-gradient(135deg,#8b1d1d,#c2410c);color:#fff}.hpl-dong{flex:none;width:36px;height:36px;margin:-2px -6px -2px 0;padding:0;border:0;border-radius:50%;background:none;color:#475569;font:500 30px/36px system-ui;touch-action:manipulation;cursor:pointer;transition:color .18s,transform .18s}.hpl-dong:hover{color:#b91c1c;transform:scale(1.15)}.hpl-dong:focus-visible{outline:2px solid #94a3b8;outline-offset:2px}' +
+			'.hpl-vach{height:26px;margin:0 2px 12px;border-radius:8px;background:#eef1f5;animation:hpl-nhay 1s ease-in-out infinite alternate}@keyframes hpl-nhay{to{opacity:.45}}' +
 			'.hpl-wrap{--py:5px;padding:10px 12px;height:100%;overflow:auto;box-sizing:border-box}' +
 			'.hpl{font:14px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f2937}' +
 			'.hpl-title{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}' +
@@ -75,9 +75,13 @@ var HrmsBaoCaoPhieuLuongNV = {
 		var me = HrmsBaoCaoPhieuLuongNV, ma = me.EMP();
 		if (!ma) { NUT.notify("Tài khoản " + n$.user.username + " chưa được gán mã nhân viên (Tag).", "yellow"); return; }
 		me.url = NUT.services[me.SERVICE_ID].url;
+		var luot = me.luotMo = (me.luotMo || 0) + 1;
+		me.moKhungCho();
+		var cu = me.phieuTruoc && me.phieuTruoc.ma === ma ? me.phieuTruoc : null;
+		if (cu) me.show(cu.rec, cu.hoTen, cu.kq);
+		var nen = me.docNen(ma), hoTen = new Promise(function (ok) { me.layHoTen(ma, ok); });
 		var res = await me.sel("diluong", { limit: 1000, where: ["manhanvien", "=", ma], orderby: "nam desc,thang desc" });
-		if (res === null) { NUT.notify("Không đọc được dữ liệu lương.", "red"); return; }
-		// Chưa có bản ghi diluong: phiếu để trống (0 hết). Có rồi: lấy tháng gần nhất có bản ghi, đọc mới mỗi lần mở
+		if (res === null) { if (luot === me.luotMo && me.khungPhieu()) NUT.w2popup.close(); NUT.notify("Không đọc được dữ liệu lương.", "red"); return; }
 		var rec = me.kyGanNhat(res), kq;
 		if (!rec) {
 			var d = new Date();
@@ -85,9 +89,29 @@ var HrmsBaoCaoPhieuLuongNV = {
 			me.cacLan = [];
 			kq = { thu: me.THU_TRONG.slice(), gt: {}, tru: {}, k: { k1: 0, k2: 0, k3: 0, k4: 0, k5: 0, k6: 0 }, canh: ["Chưa có dữ liệu đi lương."] };
 		} else {
-			try { kq = await me.tinhLuong(ma, rec); } catch (e) { kq = { loi: e && e.message || String(e) }; }
+			try { kq = await me.tinhLuong(ma, rec, nen); } catch (e) { kq = { loi: e && e.message || String(e) }; }
 		}
-		me.layHoTen(ma, function (hoten) { me.show(rec, hoten, kq); });
+		hoTen = await hoTen;
+		if (luot !== me.luotMo) return;
+		var dau = JSON.stringify([rec, hoTen, kq]);
+		if (me.khungPhieu() && !(cu && cu.dau === dau)) me.show(rec, hoTen, kq);
+		me.phieuTruoc = kq.loi ? null : { ma: ma, rec: rec, hoTen: hoTen, kq: kq, dau: dau };
+	},
+
+	// Mở khung ngay khi bấm menu (lần sau hiện luôn phiếu đã đọc), có số liệu mới thì show() điền vào; đóng trước thì thôi
+	khungPhieu: function () { return document.querySelector("#w2ui-popup .hpl"); },
+	moKhungCho: function () {
+		var me = HrmsBaoCaoPhieuLuongNV, dong = "";
+		for (var i = 0; i < 9; i++) dong += '<div class="hpl-vach"></div>';
+		NUT.w2popup.open({
+			modal: true,
+			speed: 0.12,
+			width: Math.min(600, window.innerWidth - 16),
+			height: Math.min(me.caoPhieu || 560, window.innerHeight - 16),
+			body: '<div class="hpl-wrap">' + me.css() + '<div class="hpl" role="status">' +
+				'<div class="hpl-title"><div class="hpl-ten"><h2>PHIẾU LƯƠNG</h2><span>Đang tải…</span></div>' +
+				'<button type="button" class="hpl-dong" aria-label="Đóng" title="Đóng" onclick="NUT.w2popup.close()">&times;</button></div>' + dong + '</div></div>'
+		});
 	},
 
 	sel: function (bang, o) {
@@ -109,42 +133,36 @@ var HrmsBaoCaoPhieuLuongNV = {
 		});
 	},
 
-	// Công thức: ô trong mucluong ghi "ten=biểu thức; ten2=…" (như ô KPI), ô trống thì dùng mẫu CONG_THUC.
-	//   Viết "tên(giá)" để ghi rõ giá, vd tiensinhnhat(200000). Ô bhxh, congdoan: nv = nhân viên đóng, cty = công ty đóng.
-	//   Hàm: MIN MAX ROUND ABS IF AND OR, nhận kiểu Excel (=, <>, %, ;).
-	// Biến hay dùng: luongcoban, ngaycong, ngayphep, tyledat, thamnien, thangsinh, thang, tongthu, bhxh,
+	// CÔNG THỨC ở mucluong: "ten=biểu thức; ten2=…", ô trống dùng mẫu CONG_THUC. Ô bhxh, congdoan: nv = nhân viên đóng, cty = công ty đóng
+	// Hàm: MIN MAX ROUND ABS IF AND OR. Viết "tên(giá)" để ghi rõ giá, vd tiensinhnhat(200000)
+	// Biến: luongcoban, luongngay, ngaycong, ngayphep, tyledat, tyletd, thamnien, thangsinh, thang, tongthu, bhxh, khongbhxh, khongcongdoan,
 	//   loaihd (1 Không thời hạn, 2 Có thời hạn, 3 Giao khoán, 4 Dịch vụ, 5 Thử việc), pckhongthue, pcbhxh, pc_<mã phụ cấp>,
-	//   songuoiphuthuoc, luongngay, songaynghile, songaylamle, hesole, songayle
+	//   songuoiphuthuoc, songaynghile, songaylamle, hesole, songayle
 	BIEN_KPI: { congchuan: "k1", ngaycong: "k2", khoan: "k3", thucdat: "k4", khoantd: "k5", thucdattd: "k6", tacphong: "k7", tyledat: "k8", tyletd: "k9" },
 	CONG_CHUAN: 26,
 	DIEM_TAC_PHONG: 100,
-	MA_PHEP: "P", MA_LE: "NL",
+	MA_PHEP: "KL", MA_LE: "NL",
 	// Mẫu ô công thức (dùng khi ô trống; chép vào ô để chỉnh)
 	CONG_THUC: {
-		// hotroluong: ghi "ngayphep=2" = tối đa 2 ngày phép có lương/tháng; ô trống = không tính
-		// Lễ tết = nghỉ lễ + đi làm ngày lễ (lương ngày × hệ số ở bảng ngayle) + thưởng lễ
+		// hotroluong: "ngayphep=2" = tối đa 2 ngày phép có lương/tháng, ô trống = không tính
 		letet: "tiennghile=luongngay*songaynghile; " +
 			"tienlamle=luongngay*songaylamle*hesole; " +
 			"thuongle=tienthuongle(200000)*songayle; " +
 			"letet=tiennghile+tienlamle+thuongle",
-		// Sinh nhật: có đóng BHXH và sinh trong tháng
 		sinhnhat: "sinhnhat=(bhxh>0&&thangsinh==thang?tiensinhnhat(200000):0)",
-		// BHXH: dongbh 1 = loại HĐ có đóng, 0 = không; cần đủ 12.5 công. Mức đóng = lương cơ bản + phụ cấp tích Đóng BHXH
+		// Cần đủ 12.5 công; mức đóng = lương cơ bản + phụ cấp tích Đóng BHXH
 		bhxh: "dongbh=(loaihd==1?1:loaihd==2?1:loaihd==3?0:loaihd==4?0:loaihd==5?0:0); " +
 			"mucdong=luongcoban+pcbhxh; " +
 			"nv=(dongbh==1&&ngaycong+ngayle>=congtoithieu(12.5)?mucdong*tylenv(10.5%):0); " +
 			"cty=(nv>0?mucdong*tylecty(21.5%):0)",
-		// Công đoàn: chỉ khi có đóng BHXH
 		congdoan: "mucdong=luongcoban+pcbhxh; nv=(bhxh>0?mucdong*tylenv(1%):0); cty=(bhxh>0?mucdong*tylecty(2%):0)",
-		// Thu nhập tính thuế (A), dùng làm biến tntt
 		tntt: "tongthu-pckhongthue-bhxh-giamtrubanthan-songuoiphuthuoc*giamtrunpt",
-		// Thuế: có BHXH tính lũy tiến 5 bậc theo tntt (MAX của các bậc = bảng lũy tiến); không BHXH trích 10% nếu thu nhập chịu thuế ≥ 5 triệu.
-		// Viết gọn để vừa ô 255 ký tự: chép nguyên chuỗi này vào ô Thuế TNCN.
+		// Có BHXH: lũy tiến 5 bậc; không BHXH: 10% khi thu nhập chịu thuế từ 5 triệu
 		thuetncn: "chiuthue=tongthu-pckhongthue; tntt=chiuthue-bhxh-giamtru(15500000)-songuoiphuthuoc*npt(6200000); " +
 			"thuetncn=bhxh>0?MAX(0,tntt*5%,tntt*10%-500000,tntt*20%-3500000,tntt*30%-9500000,tntt*35%-14500000):(chiuthue<5000000?0:chiuthue*10%)"
 	},
-	HE_SO_LE: 3,   // hệ số ngày lễ mặc định
-	LE_THANG: 1,   // làm đủ số tháng này mới được hưởng ngày lễ
+	HE_SO_LE: 3,
+	LE_THANG: 1,
 	GIAM_TRU_BAN_THAN: 15500000,
 	GIAM_TRU_NPT: 6200000,
 	DIEN_THOAI: /điện\s*thoại|dien\s*thoai|dienthoai|4g/i,
@@ -152,7 +170,6 @@ var HrmsBaoCaoPhieuLuongNV = {
 	CONG_TAC: /công\s*tác\s*phí|cong\s*tac\s*phi|congtacphi/i,
 	PART_TIME: /part/i,
 
-	// Tách các bước theo dấu ";" nằm ngoài ngoặc
 	tachCau: function (bt) {
 		var s = String(bt == null ? "" : bt).trim().replace(/^=/, ""), cau = [], sau = 0, dau = 0;
 		for (var i = 0; i < s.length; i++) {
@@ -167,7 +184,7 @@ var HrmsBaoCaoPhieuLuongNV = {
 	ctNguon: function (ma2, muc) {
 		var me = HrmsBaoCaoPhieuLuongNV, o = muc && muc[ma2];
 		if (!me.oCo(o)) return me.CONG_THUC[ma2];
-		// Ô bị cắt cụt (vd cột varchar(255)): ngoặc không cân hoặc kết thúc bằng toán tử → khoản này chưa áp dụng
+		// Ô bị cắt cụt (ngoặc không cân, kết thúc bằng toán tử) thì khoản đó chưa áp dụng
 		return me.ctCut(o) ? null : o;
 	},
 	ctCut: function (o) {
@@ -183,7 +200,6 @@ var HrmsBaoCaoPhieuLuongNV = {
 		var S = Object.assign({}, V), gan = {}, cuoi = null, doi = { nhanvien: "nv", congty: "cty" };
 		for (var j = 0; j < cau.length; j++) {
 			var m = cau[j].match(/^([a-z_]\w*)\s*=(?!=)([\s\S]*)$/i), ten = m && m[1].toLowerCase();
-			// một bước "x = …" với x là biến sẵn có thì hiểu là so sánh
 			if (m && cau.length === 1 && Object.prototype.hasOwnProperty.call(V, ten) && !doi[ten] && ten !== "nv" && ten !== "cty") m = null;
 			var v = me.tinhCT1(m ? m[2] : cau[j], S);
 			if (v === null) return null;
@@ -201,7 +217,6 @@ var HrmsBaoCaoPhieuLuongNV = {
 		bt = String(bt == null ? "" : bt).trim().replace(/^=/, "").replace(/;\s*$/, "").replace(/(\d),(\d+)(?=\s*%)/g, "$1.$2")   // 10,5% → 10.5%
 			.replace(/;/g, ",").replace(/\bMath\./gi, "");
 		if (!bt) return null;
-		// "tên(giá)": chỉ lấy giá trong ngoặc
 		bt = bt.replace(/\b([a-z_]\w*)\s*\(/gi, function (s, w) { return /^(min|max|round|if|and|or|abs)$/i.test(w) ? s : "("; });
 		bt = bt.replace(/(\d+(?:\.\d+)?)\s*%/g, "($1/100)").replace(/<>/g, "!=").replace(/([^<>=!])=(?!=)/g, "$1==");
 		bt = bt.replace(/\b[a-z_]\w*\b/gi, function (w) {
@@ -238,15 +253,15 @@ var HrmsBaoCaoPhieuLuongNV = {
 	// TODO TF: trả về các NVTT do TF quản lý để cộng khoán/sản lượng khu vực; tạm thời chỉ chính nhân viên
 	dsNhanVienSanLuong: function (ma, vitri) { return Promise.resolve([ma]); },
 
+	pad: function (x) { return (x < 10 ? "0" : "") + x; },
 	ngayISO: function (v) {
 		if (!v) return "";
-		var s = String(v), pad = function (x) { return (x < 10 ? "0" : "") + x; };
+		var s = String(v), pad = HrmsBaoCaoPhieuLuongNV.pad;
 		if (/T.*(Z|[+-]\d\d:?\d\d)$/i.test(s)) { var d = new Date(s); if (!isNaN(d)) return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
 		return s.substring(0, 10);
 	},
 	oCo: function (v) { return v != null && String(v).trim() !== ""; },
 
-	// Số ngày phép có lương tối đa theo ô hotroluong (null nếu ô là công thức khác)
 	soNgayPhep: function (muc) {
 		var s = String(muc && muc.hotroluong != null ? muc.hotroluong : "").trim().replace(/^=/, "").replace(/;\s*$/, "")
 			.replace(/^(hotroluong|ngayphep)\s*=\s*/i, "").replace(/\s+/g, "").replace(/(\d),(\d)/g, "$1.$2");
@@ -255,39 +270,43 @@ var HrmsBaoCaoPhieuLuongNV = {
 		return m ? Number(m[1] || m[2]) : null;
 	},
 
+	docNen: function (ma) {
+		var sel = HrmsBaoCaoPhieuLuongNV.sel;
+		return Promise.all([
+			sel("ba_ungvien", { select: "mauv,manhanvien,status,vitrilv,makhuvuc", where: ["manhanvien", "=", ma] }),
+			sel("bangluong", { select: "idbangluong,tungay,denngay,phisinhhoat", limit: 1000 })
+		]);
+	},
+
 	// Hợp đồng, bảng lương, mức lương của nhân viên trong tháng (dùng chung với màn xin nghỉ phép)
-	timMucLuong: async function (ma, nam, thang) {
+	timMucLuong: async function (ma, nam, thang, nen) {
 		var me = HrmsBaoCaoPhieuLuongNV, sel = me.sel, ngay = me.ngayISO;
-		var pad = function (x) { return (x < 10 ? "0" : "") + x; };
+		var pad = me.pad;
 		nam = Number(nam); thang = Number(thang);
 		var dau = nam + "-" + pad(thang) + "-01", cuoi = nam + "-" + pad(thang) + "-" + pad(new Date(nam, thang, 0).getDate());
-		var r = await Promise.all([
-			sel("ba_ungvien", { select: "mauv,manhanvien,status,vitrilv,makhuvuc", where: ["manhanvien", "=", ma] }),
-			null,
-			sel("bangluong", { select: "idbangluong,tungay,denngay,madoitac,phisinhhoat", limit: 1000 })
-		]);
-		if (r[0] === null || r[2] === null) throw new Error("Không đọc được dữ liệu tính lương (" + me.loiDoc + ").");
+		var r = await (nen || me.docNen(ma));
+		if (r[0] === null || r[1] === null) throw new Error("Không đọc được dữ liệu tính lương (" + me.loiDoc + ").");
 		// ba_hopdong.manhanvien lưu ID ứng viên (ba_ungvien.mauv), không phải mã nhân viên
 		var dsMauv = r[0].map(function (x) { return x.mauv; }).filter(function (x) { return x != null && x !== ""; }).map(Number);
-		r[1] = dsMauv.length ? await sel("ba_hopdong", { select: "ngaybatdau,ngayketthuc,ngaythoiviec,vitrilv,makhuvuc,madoitac,loaihopdong", limit: 1000, where: ["manhanvien", "in", dsMauv] }) : [];
-		if (r[1] === null) throw new Error("Không đọc được hợp đồng (" + me.loiDoc + ").");
-		var uv = r[0].filter(function (x) { return x.status === "OFFICIAL"; })[0] || r[0][0] || {};
-		// Hợp đồng tính lương
-		var hdAll = r[1].filter(function (h) { var b = ngay(h.ngaybatdau); return b && b <= cuoi; });
-		var conHan = function (h) { var k = ngay(h.ngayketthuc); return !k || k >= dau ? 1 : 0; };
-		var hd = hdAll.filter(function (h) { var t = ngay(h.ngaythoiviec); return !t || t >= dau; })
-			.sort(function (a, b) { return (conHan(b) - conHan(a)) || (ngay(b.ngaybatdau) < ngay(a.ngaybatdau) ? -1 : 1); })[0] || {};
-		var vitri = hd.vitrilv || uv.vitrilv, khuvuc = hd.makhuvuc || uv.makhuvuc || "", doitac = hd.madoitac || "";
+		var uv = r[0].filter(function (x) { return x.status === "OFFICIAL"; })[0] || r[0][0] || {}, khuvuc = uv.makhuvuc || "";
+		var r2 = await Promise.all([
+			dsMauv.length ? sel("ba_hopdong", { select: "ngaybatdau,ngayketthuc,vitrilv,loaihopdong,bhxh,congdoan", limit: 1000, where: ["manhanvien", "in", dsMauv] }) : [],
+			khuvuc ? sel("khuvuc", { select: "makhuvuc,tenkhuvuc,phisinhhoat", where: ["makhuvuc", "=", khuvuc] }) : []
+		]), dsHD = r2[0], kv = r2[1];
+		if (dsHD === null) throw new Error("Không đọc được hợp đồng (" + me.loiDoc + ").");
+		// Hợp đồng còn hiệu lực trong tháng, nhiều hợp đồng thì lấy bản mới nhất
+		var hdAll = dsHD.filter(function (h) { var b = ngay(h.ngaybatdau); return b && b <= cuoi; });
+		var hd = hdAll.filter(function (h) { var k = ngay(h.ngayketthuc); return !k || k >= dau; })
+			.sort(function (a, b) { return ngay(b.ngaybatdau) < ngay(a.ngaybatdau) ? -1 : 1; })[0] || {};
+		var vitri = hd.vitrilv || uv.vitrilv;
 		if (!vitri) throw new Error("Chưa có vị trí làm việc.");
 
-		// Bảng lương, mức lương
-		var kv = khuvuc ? await sel("khuvuc", { select: "makhuvuc,tenkhuvuc,phisinhhoat", where: ["makhuvuc", "=", khuvuc] }) : [];
 		if (kv === null) throw new Error("Không đọc được khu vực (" + me.loiDoc + ").");
 		var coPSH = function (x) { return x && x.phisinhhoat != null && x.phisinhhoat !== ""; };
 		var psh = coPSH(kv[0]) ? Number(kv[0].phisinhhoat) : 0, tenPSH = "phí sinh hoạt " + (psh ? "cao" : "thấp");
 		var tenKV = (kv[0] && kv[0].tenkhuvuc) || khuvuc || "chưa có khu vực";
-		var bl = r[2].filter(function (b) {
-			return (!ngay(b.tungay) || ngay(b.tungay) <= cuoi) && (!ngay(b.denngay) || ngay(b.denngay) >= dau) && (!doitac || !b.madoitac || b.madoitac === doitac);
+		var bl = r[1].filter(function (b) {
+			return (!ngay(b.tungay) || ngay(b.tungay) <= cuoi) && (!ngay(b.denngay) || ngay(b.denngay) >= dau);
 		}).filter(function (b) { return !coPSH(b) || Number(b.phisinhhoat) === psh; })
 			.sort(function (a, b) { return (coPSH(b) - coPSH(a)) || (ngay(b.tungay) < ngay(a.tungay) ? -1 : 1); });
 		if (!bl.length) throw new Error("Không có bảng lương " + tenPSH + " hiệu lực tháng " + thang + "/" + nam + " (khu vực " + tenKV + ").");
@@ -296,34 +315,28 @@ var HrmsBaoCaoPhieuLuongNV = {
 		var bang = bl.filter(function (b) { return ml.some(function (m) { return String(m.idbangluong) === String(b.idbangluong); }); })[0];
 		if (!bang) throw new Error("Chưa khai mức lương cho vị trí " + vitri + " trong bảng lương " + tenPSH + " hiệu lực tháng " + thang + "/" + nam + " (khu vực " + tenKV + ").");
 		var muc = ml.filter(function (m) { return String(m.idbangluong) === String(bang.idbangluong); })[0];
-		// ngày vào làm đầu tiên, dùng tính thâm niên
 		var batDauSom = hdAll.map(function (h) { return ngay(h.ngaybatdau); }).sort()[0] || ngay(hd.ngaybatdau);
-		return { uv: r[0], hd: hd, batDauSom: batDauSom, vitri: vitri, khuvuc: khuvuc, doitac: doitac, bang: bang, muc: muc };
+		return { uv: r[0], hd: hd, batDauSom: batDauSom, vitri: vitri, bang: bang, muc: muc };
 	},
 
 	// Tính lương
-	tinhLuong: async function (ma, rec) {
+	tinhLuong: async function (ma, rec, nen) {
 		var me = HrmsBaoCaoPhieuLuongNV, sel = me.sel;
 		var n = function (v) { return Number(v) || 0; };
 		var bit = function (v) { return v === true || v === 1 || v === "1" || String(v).toLowerCase() === "true"; };
-		var pad = function (x) { return (x < 10 ? "0" : "") + x; };
-		var ngay = function (v) {
-			if (!v) return "";
-			var s = String(v);
-			if (/T.*(Z|[+-]\d\d:?\d\d)$/i.test(s)) { var d = new Date(s); if (!isNaN(d)) return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
-			return s.substring(0, 10);
-		};
+		var pad = me.pad;
+		var ngay = me.ngayISO;
 		var nam = Number(rec.nam), thang = Number(rec.thang), cuoiD = new Date(nam, thang, 0);
 		var dau = nam + "-" + pad(thang) + "-01", cuoi = nam + "-" + pad(thang) + "-" + pad(cuoiD.getDate());
-		// chamcong.ngay chỉ lưu số ngày trong tháng (1..31) → ghép năm/tháng để khớp với bảng ngayle
 		var ngayCC = function (v) { var s = String(v == null ? "" : v).trim(); return /^\d{1,2}$/.test(s) ? nam + "-" + pad(thang) + "-" + pad(Number(s)) : ngay(s); };
 		var canh = [];
 
 		// Hợp đồng, mức lương, chấm công, ngày lễ
 		var r = await Promise.all([
-			me.timMucLuong(ma, nam, thang),
+			me.timMucLuong(ma, nam, thang, nen),
 			sel("chamcong_v", { select: "idchamcong,ngay,chamcong,cong", limit: 20000, where: [["manhanvien", "=", ma], ["nam", "=", nam], ["thang", "=", thang], ["dulieu", "=", 0]] }),
-			sel("ngayle", { select: "idngayle,tenngayle,loaingay,tungay,denngay,hesoluong", limit: 1000 })
+			sel("ngayle", { select: "idngayle,tenngayle,loaingay,tungay,denngay,hesoluong", limit: 1000 }),
+			sel("ba_ungvien", { select: "manhanvien,ngaysinh", where: ["manhanvien", "=", ma] })
 		]);
 		if (r[1] === null || r[2] === null) throw new Error("Không đọc được dữ liệu tính lương (" + me.loiDoc + ").");
 		var ML = r[0], hd = ML.hd, vitri = ML.vitri, muc = ML.muc, bang = ML.bang;
@@ -339,18 +352,18 @@ var HrmsBaoCaoPhieuLuongNV = {
 		if (!hd.ngaybatdau) canh.push("Chưa có hợp đồng lao động hiệu lực tháng " + thang + "/" + nam + " nên không tính BHXH, Công đoàn, Sinh nhật và thâm niên = 0.");
 		else if (!(Number(hd.loaihopdong) > 0)) canh.push("Hợp đồng chưa khai loại hợp đồng nên không tính BHXH, Công đoàn.");
 
-		// Ngày công, ngày phép (P)
+		// Ngày công, ngày phép (KL)
 		var theoNgay = {};
 		cc.forEach(function (c) { var d = ngayCC(c.ngay); theoNgay[d] = (theoNgay[d] || 0) + Math.max(0, Number(c.cong) || 0); });
 		var nc = Object.keys(theoNgay).reduce(function (s, d) { return s + Math.min(1, theoNgay[d]); }, 0);
 		var ngayMa = function (ma2) { var d = {}; cc.forEach(function (c) { if (String(c.chamcong || "").trim().toUpperCase() === ma2) d[ngayCC(c.ngay)] = 1; }); return d; };
 		var ngayPhep = Object.keys(ngayMa(me.MA_PHEP)).length;
 
-		// Ngày lễ trong tháng theo bảng ngayle, chỉ tính khi đã làm đủ LE_THANG tháng; dsLe[ngày] = hệ số
-		var hdTu = "", hdDen = ngay(hd.ngaythoiviec), dsLe = {};
+		// Ngày lễ: chỉ tính khi đã làm đủ LE_THANG tháng; dsLe[ngày] = hệ số
+		var hdTu = "", hdDen = ngay(hd.ngayketthuc), dsLe = {};
 		if (ML.batDauSom) {
 			var bs = ML.batDauSom.split("-").map(Number), du = new Date(bs[0], bs[1] - 1 + me.LE_THANG, bs[2]);
-			if (du.getDate() !== bs[2]) du = new Date(bs[0], bs[1] + me.LE_THANG, 0);   // EDATE
+			if (du.getDate() !== bs[2]) du = new Date(bs[0], bs[1] + me.LE_THANG, 0);
 			hdTu = du.getFullYear() + "-" + pad(du.getMonth() + 1) + "-" + pad(du.getDate());
 		}
 		r[2].forEach(function (x) {
@@ -365,7 +378,7 @@ var HrmsBaoCaoPhieuLuongNV = {
 				dsLe[k] = Math.max(dsLe[k] || 0, heso);
 			}
 		});
-		var maNL = ngayMa(me.MA_LE);   // ngày chấm mã NL cũng tính là nghỉ lễ
+		var maNL = ngayMa(me.MA_LE);
 		Object.keys(maNL).forEach(function (k) { if (!(k in dsLe)) dsLe[k] = me.HE_SO_LE; });
 		var ngayLe = 0, congLeLam = 0, heSoLeLam = 0, congLeHeSo = 0;
 		Object.keys(dsLe).forEach(function (k) {
@@ -376,40 +389,37 @@ var HrmsBaoCaoPhieuLuongNV = {
 			heSoLeLam += cong * Math.max(0, dsLe[k] - 1);
 		});
 
-		// Thâm niên, số ngày làm việc (tính từ ngày vào làm đầu tiên)
+		// Thâm niên, số ngày làm việc
 		var batDau = ML.batDauSom || ngay(hd.ngaybatdau), thamNien = 0, ngayLam = 0, ngayBHXH = 0;
 		if (batDau) {
 			var b = batDau.split("-").map(Number), bd = new Date(b[0], b[1] - 1, b[2]), NGAY = 864e5;
-			thamNien = Math.max(0, (nam - b[0]) * 12 + (thang - b[1]) - (cuoiD.getDate() < b[2] ? 1 : 0));   // như DATEDIF(…,"m")
-			var mot = new Date(b[0], b[1], b[2]); if (mot.getDate() !== b[2]) mot = new Date(b[0], b[1] + 1, 0);   // EDATE(+1 tháng)
+			thamNien = Math.max(0, (nam - b[0]) * 12 + (thang - b[1]) - (cuoiD.getDate() < b[2] ? 1 : 0));
+			var mot = new Date(b[0], b[1], b[2]); if (mot.getDate() !== b[2]) mot = new Date(b[0], b[1] + 1, 0);
 			ngayLam = Math.round((cuoiD - bd) / NGAY) + 1;
 			ngayBHXH = Math.round((cuoiD - mot) / NGAY) + 1;
 		}
-		var sn = await sel("ba_ungvien", { select: "manhanvien,ngaysinh", where: ["manhanvien", "=", ma] });
+		var sn = r[3];
 		var ngaySinh = ngay(((sn || []).filter(function (x) { return x.ngaysinh; })[0] || {}).ngaysinh), thangSinh = ngaySinh ? Number(ngaySinh.substring(5, 7)) : 0;
 
-		// Người phụ thuộc
+		// Phụ cấp, khoán, sản lượng, người phụ thuộc
 		var dsUV = ML.uv.map(function (x) { return x.mauv; }).filter(function (x) { return x != null && x !== ""; }), soNPT = 0;
-		if (dsUV.length) {
-			var npt = await sel("nguoiphuthuoc", { select: "nptid,mauv,hoten,ngaysinh,cccd", limit: 1000, where: ["mauv", "in", dsUV.map(Number)] });
-			if (npt === null) throw new Error("Không đọc được người phụ thuộc (" + me.loiDoc + ").");
-			var daCo = {};
-			npt.forEach(function (p) {
-				var khoa = String(p.cccd || "").trim() || (String(p.hoten || "").trim().toLowerCase() + "|" + ngay(p.ngaysinh)) || p.nptid;
-				if (!daCo[khoa]) { daCo[khoa] = 1; soNPT++; }
-			});
-		}
-
-		// Phụ cấp, khoán, sản lượng
 		var dsNV = await me.dsNhanVienSanLuong(ma, vitri);
 		var r2 = await Promise.all([
 			sel("phucap", { where: [["mavitrilv", "=", vitri], ["idbangluong", "=", bang.idbangluong]] }),
 			sel("loaiphucap", { limit: 1000 }),
 			sel("vitrilv", { select: "mavitrilv,tenvitrilv", where: ["mavitrilv", "=", vitri] }),
 			sel("chitieu", { select: "idchitieu", limit: 1000, where: [["manhanvien", "in", dsNV], ["nam", "=", nam], ["thang", "=", thang]] }),
-			sel("chamcong", { select: "idchamcong", limit: 5000, where: [["manhanvien", "in", dsNV], ["nam", "=", nam], ["thang", "=", thang], ["dulieu", "=", 0]] })
+			sel("chamcong", { select: "idchamcong", limit: 5000, where: [["manhanvien", "in", dsNV], ["nam", "=", nam], ["thang", "=", thang], ["dulieu", "=", 0]] }),
+			dsUV.length ? sel("nguoiphuthuoc", { select: "nptid,mauv,hoten,ngaysinh,cccd", limit: 1000, where: ["mauv", "in", dsUV.map(Number)] }) : [],
+			sel("sanpham", { select: "masanpham,ket", limit: 5000 }).then(function (x) { return x || []; })
 		]);
+		if (r2[5] === null) throw new Error("Không đọc được người phụ thuộc (" + me.loiDoc + ").");
 		if (r2.some(function (x) { return x === null; })) throw new Error("Không đọc được phụ cấp/sản lượng.");
+		var daCo = {};
+		r2[5].forEach(function (p) {
+			var khoa = String(p.cccd || "").trim() || (String(p.hoten || "").trim().toLowerCase() + "|" + ngay(p.ngaysinh)) || p.nptid;
+			if (!daCo[khoa]) { daCo[khoa] = 1; soNPT++; }
+		});
 		var idCT = r2[3].map(function (x) { return x.idchitieu; }), idCC = r2[4].map(function (x) { return x.idchamcong; });
 		var r3 = await Promise.all([
 			idCT.length ? sel("chitieu_ct", { select: "masanpham,soluong,trongdiem", limit: 5000, where: ["idchitieu", "in", idCT] }) : [],
@@ -430,17 +440,13 @@ var HrmsBaoCaoPhieuLuongNV = {
 			if (it.c != null) ban[it.sp] = (ban[it.sp] || 0) + Math.max(0, n(it.a) + n(it.n) - it.c);
 		});
 		var dsSP = Object.keys(ban), ket = {};
-		if (dsSP.length) {
-			var sp = await sel("sanpham", { select: "masanpham,ket", limit: 5000, where: ["masanpham", "in", dsSP] });
-			(sp || []).forEach(function (x) { ket[x.masanpham] = n(x.ket); });
-		}
+		r2[6].forEach(function (x) { ket[x.masanpham] = n(x.ket); });
 		var dat = 0, datTD = 0, thieuKet = [];
 		dsSP.forEach(function (m) {
 			if (!(ket[m] > 0)) thieuKet.push(m);
 			var v = ket[m] > 0 ? ban[m] / ket[m] : ban[m]; dat += v; if (td[m]) datTD += v;
 		});
 		var lam = function (v) { return Math.round(v * 100) / 100; };
-		// Ngày công hiển thị / dùng cho KPI: không tính ngày đi làm lễ (đã trả ở Lễ tết), tối đa bằng công chuẩn
 		var k = { k1: me.CONG_CHUAN, k2: Math.min(me.CONG_CHUAN, Math.max(0, nc - congLeLam)), k3: lam(khoan), k4: lam(dat), k5: lam(khoanTD), k6: lam(datTD), k7: me.DIEM_TAC_PHONG };
 		var pt = function (d, c) { return c > 0 ? Math.floor(d / c * 10000 + 1e-6) / 100 : 0; };
 		k.k8 = pt(dat, khoan); k.k9 = pt(datTD, khoanTD);
@@ -452,43 +458,42 @@ var HrmsBaoCaoPhieuLuongNV = {
 		var lcb = n(muc.luongcoban) * (muc.hesoluong == null || muc.hesoluong === "" ? 1 : n(muc.hesoluong));
 
 		var V = { luongcoban: lcb, ngayphep: ngayPhep, ngayle: ngayLe, thamnien: thamNien, ngaylam: ngayLam, ngaybhxh: ngayBHXH, thangsinh: thangSinh, thang: thang, nam: nam,
-			loaihd: Number(hd.loaihopdong) || 0, songuoiphuthuoc: soNPT, giamtrubanthan: me.GIAM_TRU_BAN_THAN, giamtrunpt: me.GIAM_TRU_NPT };
+			loaihd: Number(hd.loaihopdong) || 0, songuoiphuthuoc: soNPT, giamtrubanthan: me.GIAM_TRU_BAN_THAN, giamtrunpt: me.GIAM_TRU_NPT,
+			khongbhxh: bit(hd.bhxh) ? 1 : 0, khongcongdoan: bit(hd.bhxh) || bit(hd.congdoan) ? 1 : 0 };
 		Object.keys(me.BIEN_KPI).forEach(function (t) { V[t] = k[me.BIEN_KPI[t]]; });
-		var ct = function (ma2, ten) {
-			// ô công thức bị cắt cụt / sai → khoản đó hiện "Chưa áp dụng", tính 0
+		var ct = function (ma2) {
 			var bt = me.ctNguon(ma2, muc), v = bt == null ? null : me.tinhCT(bt, V);
 			if (v === null) { chuaAD[ma2] = 1; v = 0; }
 			return v;
 		};
-		var ctHai = function (ma2, ten) {
+		var ctHai = function (ma2) {
 			var bt = me.ctNguon(ma2, muc), r = bt == null ? null : me.tinhKhoi(bt, V);
 			if (!r) { chuaAD[ma2] = 1; return { nv: 0, cty: 0 }; }
 			var coTen = r.gan.nv || r.gan.cty, tron = function (x) { return Math.max(0, Math.round(Number(x) || 0)); };
 			return coTen ? { nv: tron(r.S.nv), cty: tron(r.S.cty) } : { nv: tron(r.cuoi), cty: 0 };
 		};
 
-		// Hỗ trợ lương: số ngày phép có lương (ô trống = không tính)
+		// Hỗ trợ lương theo ngày phép
 		var coHT = me.oCo(muc.hotroluong), soPhep = me.soNgayPhep(muc);
-		var ngayHT = !coHT ? 0 : Math.max(0, soPhep != null ? Math.min(ngayPhep, soPhep) : ct("hotroluong", "Hỗ trợ lương"));
+		var ngayHT = !coHT ? 0 : Math.max(0, soPhep != null ? Math.min(ngayPhep, soPhep) : ct("hotroluong"));
 		V.luongngay = partTime ? lcb : lcb / CC;
 		V.parttime = partTime ? 1 : 0;
 		V.ngaylelam = congLeLam; V.congleheso = congLeHeSo; V.songayle = Object.keys(dsLe).length;
 		V.songaynghile = ngayLe; V.songaylamle = congLeLam;
 		var heSoMax = Object.keys(dsLe).reduce(function (m, k) { return Math.max(m, dsLe[k]); }, 0) || me.HE_SO_LE;
-		V.hesole = congLeLam > 0 ? congLeHeSo / congLeLam : heSoMax;   // nhiều ngày lễ khác hệ số thì lấy bình quân
+		V.hesole = congLeLam > 0 ? congLeHeSo / congLeLam : heSoMax;
 		V.tienlelam = Math.round(V.luongngay * heSoLeLam);
-		// Lương cơ bản: ngày đi làm lễ đã trả ở Lễ tết; tổng ngày được trả không quá công chuẩn
+		// Lương cơ bản: ngày đi làm lễ đã trả ở mục Ngày lễ
 		var ncThuong = Math.max(0, nc - congLeLam);
 		them("luongcoban", "Lương cơ bản", partTime ? lcb * ncThuong : lcb / CC * Math.min(ncThuong, Math.max(0, CC - ngayHT - ngayLe - congLeLam)));
 
 		var loai = {}, dienThoai = 0, anCa = 0, congTac = 0, tongPC = 0, pcKhongThue = 0, pcCoThue = 0, pcBHXH = 0;
 		r2[1].forEach(function (l) { loai[l.maloaiphucap] = l; });
-		// Cột Đóng thuế / Đóng BHXH của loại phụ cấp: không tích Đóng thuế thì không tính thuế, tích Đóng BHXH thì cộng vào mức đóng
+		// Phụ cấp: có công thức thì tính theo công thức, không thì theo ngày công / số tiền
 		var cot = Object.keys(r2[1][0] || {});
 		var cotThue = cot.filter(function (c) { return /thue|tncn/i.test(c); })[0];
 		var cotBH = cot.filter(function (c) { return /bhxh|baohiem|bh$|^bh/i.test(c) && !/maloai/i.test(c); })[0];
 		r2[0].forEach(function (p) {
-			// Phụ cấp theo mức lương: có công thức thì tính theo công thức (sotien = số tiền), không thì theo ngày công / số tiền
 			var ma2 = String(p.maloaiphucap || ""), l = loai[ma2] || {}, tien = n(p.sotien), ten = l.tenphucap || ma2, v;
 			if (me.oCo(p.congthuc)) {
 				v = me.tinhCT(p.congthuc, Object.assign({}, V, { sotien: tien }));
@@ -498,7 +503,7 @@ var HrmsBaoCaoPhieuLuongNV = {
 			else v = tien;
 			v = Math.round(v);
 			them("pc_" + ma2, ten, v);
-			V["pc_" + ma2.toLowerCase().replace(/\W+/g, "_")] = gt["pc_" + ma2];   // biến pc_<mã> dùng trong công thức
+			V["pc_" + ma2.toLowerCase().replace(/\W+/g, "_")] = gt["pc_" + ma2];
 			tongPC += v;
 			if (me.DIEN_THOAI.test(ma2 + " " + ten)) dienThoai += v;
 			else if (me.AN_CA.test(ma2 + " " + ten)) anCa += v;
@@ -511,22 +516,25 @@ var HrmsBaoCaoPhieuLuongNV = {
 		V.pckhongthue = pcKhongThue; V.pccothue = pcCoThue; V.pcbhxh = pcBHXH;
 
 		var kpi = me.tinhKPI(muc.kpi, V);
-		kpi.loi.forEach(function (x) { chuaAD[x] = 1; });   // công thức lỗi: chỉ báo ở đúng dòng khoản đó
+		kpi.loi.forEach(function (x) { chuaAD[x] = 1; });
 		var dsKPI = Object.keys(kpi.gt).concat(kpi.loi), soKPI = dsKPI.length ? Math.max.apply(null, dsKPI.map(function (x) { return Number(x.slice(3)); })) : 0;
 		V.kpi = 0;
 		for (var i = 1; i <= Math.max(soKPI, partTime ? 0 : 3); i++) { them("kpi" + i, "KPI " + i, kpi.gt["kpi" + i] || 0); V.kpi += kpi.gt["kpi" + i] || 0; }
 
 		if (coHT) them("hotroluong", "Hỗ trợ lương" + (ngayHT ? " (" + ngayHT + " ngày phép)" : ""), V.luongngay * ngayHT);
 		V.hotroluong = gt.hotroluong || 0;
-		var tru = {}, cty = {}, h = ctHai("bhxh", "BHXH");
+		// Không tham gia BHXH: BHXH, công đoàn = 0, thuế theo cách không đóng BHXH. Không tham gia công đoàn: chỉ công đoàn = 0
+		var tru = {}, cty = {}, h = V.khongbhxh ? { nv: 0, cty: 0 } : ctHai("bhxh");
 		tru.bhxh = h.nv; cty.bhxh = h.cty; V.bhxh = h.nv; V.bhxhcty = h.cty;
-		them("letet", "Ngày lễ" + (V.songayle ? " (" + V.songayle + " ngày)" : ""), Math.max(0, ct("letet", "Ngày lễ"))); V.letet = gt.letet;
-		them("sinhnhat", "Sinh nhật", Math.max(0, ct("sinhnhat", "Sinh nhật"))); V.sinhnhat = gt.sinhnhat;
+		them("letet", "Ngày lễ" + (V.songayle ? " (" + V.songayle + " ngày)" : ""), Math.max(0, ct("letet"))); V.letet = gt.letet;
+		them("sinhnhat", "Sinh nhật", Math.max(0, ct("sinhnhat"))); V.sinhnhat = gt.sinhnhat;
 		V.tongthu = thu.reduce(function (s, x) { return s + gt[x[0]]; }, 0);
-		h = ctHai("congdoan", "Công đoàn");
+		h = V.khongcongdoan ? { nv: 0, cty: 0 } : ctHai("congdoan");
 		tru.congdoan = h.nv; cty.congdoan = h.cty; V.congdoan = h.nv; V.congdoancty = h.cty;
-		V.tntt = Math.round(ct("tntt", "Thu nhập tính thuế"));
-		tru.thuetncn = Math.max(0, Math.round(ct("thuetncn", "Thuế TNCN")));
+		V.tntt = Math.round(ct("tntt"));
+		// Ô thuế ở mucluong không có nhánh xét bhxh (bhxh>0, bhxh=0…) thì người không tham gia BHXH dùng công thức mẫu
+		var thueMau = V.khongbhxh && !/\bbhxh\s*[<>=]/i.test(String(muc.thuetncn || ""));
+		tru.thuetncn = Math.max(0, Math.round(thueMau ? me.tinhCT(me.CONG_THUC.thuetncn, V) : ct("thuetncn")));
 
 		return { thu: thu, gt: gt, tru: tru, cty: cty, k: k, congTong: nc, chuaAD: chuaAD, thieuKet: thieuKet, vitri: vt.tenvitrilv || vitri, canh: canh };
 	},
@@ -573,8 +581,7 @@ var HrmsBaoCaoPhieuLuongNV = {
 		var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); };
 		var ngayVN = function (v) { return String(v || "").replace(/^(\d{4})-(\d{2})-(\d{2}).*/, "$3/$2/$1"); };
 		var tong = function (ds) { return ds.reduce(function (s, x) { return s + giaTri(x[0]); }, 0); };
-		var o = function (x) { return '<td>' + esc(x[1]) + (me.LUUY_MUC[x[0]] ? ' <sup class="hpl-sn">(' + me.LUUY_MUC[x[0]] + ')</sup>' : '') + '</td><td class="s' + (giaTri(x[0]) ? '' : ' z') + '">' + fmt(giaTri(x[0])) + '</td>'; };
-		// mục có công thức lỗi: dòng đó ghi 0, phía dưới báo tên mục chưa áp dụng
+		var o = function (x) { return '<td>' + esc(x[1]) + '</td><td class="s' + (giaTri(x[0]) ? '' : ' z') + '">' + fmt(giaTri(x[0])) + '</td>'; };
 		var chuaAD = kq.chuaAD || {}, mucLoi = THU.concat(me.TRU).filter(function (x) { return chuaAD[x[0]]; })
 			.map(function (x) { return x[1].replace(/\s*\(.*\)$/, ""); });
 		var soDong = Math.max(THU.length, me.TRU.length), dong = "";
@@ -594,13 +601,13 @@ var HrmsBaoCaoPhieuLuongNV = {
 		if (kq.canh && kq.canh.length) canhThem.push(esc(kq.canh.join(" ")));
 		if (canhThem.length) canh = canhThem.join(" ") + (canh ? " " + canh : "");
 		var k = kq.k, so = function (v) { return Number(v).toLocaleString("vi-VN"); };
-		var tron = function (v) { return so(Math.round(Number(v) || 0)); };   // sản lượng: làm tròn số nguyên (≥ ,5 lên)
+		var tron = function (v) { return so(Math.round(Number(v) || 0)); };
 		var phanTram = function (p, ct) {
 			if (!(ct > 0)) return "";
 			return '<em class="' + (p >= 100 ? "dat" : p >= 90 ? "gan" : "chua") + '">' + Math.floor(p) + '%</em>';
 		};
 		var chiSo = k ? '<div class="hpl-chiso">' +
-			'<div><span>Tổng ngày công</span><b>' + so(kq.congTong ?? 0) + '</b><small> / ' + so(k.k1) + '</small></div>' +
+			'<div><span>Tổng ngày công</span><b>' + so(kq.congTong ?? 0) + '</b><small> / ' + so(k.k1) + '</small>' + phanTram(k.k1 > 0 ? (kq.congTong || 0) / k.k1 * 100 + 1e-9 : 0, k.k1) + '</div>' +
 			'<div><span>Tổng sản lượng (két/thùng)</span><b>' + tron(k.k4) + '</b><small> / ' + tron(k.k3) + '</small>' + phanTram(k.k8, k.k3) + '</div>' +
 			'<div><span>Trọng điểm (két/thùng)</span><b>' + tron(k.k6) + '</b><small> / ' + tron(k.k5) + '</small>' + phanTram(k.k9, k.k5) + '</div></div>' : '';
 		var maNV = rec.manhanvien || me.EMP();
@@ -629,7 +636,6 @@ var HrmsBaoCaoPhieuLuongNV = {
 			(canh ? '<div class="hpl-canh" role="note">' + canh + '</div>' : '') +
 			'</div>';
 
-		
 		var width = Math.min(600, window.innerWidth - 16), maxH = window.innerHeight - 16;
 		var probe = document.createElement("div");
 		probe.className = "w2ui-popup";
@@ -644,12 +650,10 @@ var HrmsBaoCaoPhieuLuongNV = {
 		var height = Math.min(probe.offsetHeight + me.TIEU_DE_POPUP, maxH), body = probe.firstChild.innerHTML;
 		document.body.removeChild(probe);
 
-		NUT.w2popup.open({
-			modal: true,
-			width: width,
-			height: height,
-			body: body
-		});
+		me.khungPhieu().closest(".w2ui-popup-body").innerHTML = body;
+		me.caoPhieu = height;
+		Object.assign(NUT.w2popup.options, { width: width, height: height });
+		NUT.w2popup.resize(width, height);
 	}
 
 	/* XUẤT EXCEL 

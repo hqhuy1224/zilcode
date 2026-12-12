@@ -49,4 +49,5 @@ var HrmsDiLuongTrongTech = {
 			NUT.w2popup.close();
 		});
 	}
+	
 };

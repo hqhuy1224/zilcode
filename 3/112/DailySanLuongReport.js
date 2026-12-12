@@ -233,15 +233,17 @@ var DailySanLuongReport = {
         records.forEach(function (r) {
             var id = r.idchamcong;
 
-            if (id == null || seen[id]) return;
+            if (id == null || recIsSynthetic(r) || seen[id]) return;
 
             seen[id] = true;
             ids.push(id);
         });
+        function recIsSynthetic(r) { return !!r._chotSynthetic; }
 
         if (!ids.length) {
             records.forEach(function (rec) {
                 rec.soldCases = Object.create(null);
+                rec.soldExact = Object.create(null);
                 self.products.forEach(function (p) {
                     rec[p.key] = 0;
                 });
@@ -274,6 +276,7 @@ var DailySanLuongReport = {
                 records.forEach(function (rec) {
                     var bag = byId[String(rec.idchamcong)] || {};
                     rec.soldCases = Object.create(null);
+                    rec.soldExact = Object.create(null);
                     self.products.forEach(function (p) {
                         rec[p.key] = 0;
                         rec.soldCases[p.key] = 0;
@@ -282,6 +285,7 @@ var DailySanLuongReport = {
                         var x = bag[code], key = self.productKey(code);
                         if (!key || !x.hasC) return;
                         var sold = Math.max(0, x.a + x.n - x.c);
+                        rec.soldExact[code] = sold;
                         rec[key] += sold;
                         rec.soldCases[key] += self.toCases(code, sold);
                     });
@@ -472,7 +476,7 @@ var DailySanLuongReport = {
                     limit: 20000,
                     orderby: "sttkv,stt,madiemban",
                     where: where
-                }, function (res) {
+                }, async function (res) {
                     if (!res.success) {
                         NUT.alert(
                             "Không đọc được dữ liệu chamcong_v.",
@@ -503,11 +507,19 @@ var DailySanLuongReport = {
                     }
 
                     self.unmapped = {};
-
-
+                    var chot;
+                    try {
+                        if (typeof ChotThangData === 'undefined') await import('./ChotThangData.js');
+                        chot = await ChotThangData.report(self.url, data, nam, thang, thiTruong, employeeTag, vitrilv);
+                        data = chot.records;
+                    } catch (error) { NUT.alert(error.message, 'red'); return; }
                         self.attachSoldQty(
                             data,
                             function (rowsWithSold) {
+                                try {
+                                    rowsWithSold = ChotThangData.applySales(rowsWithSold, chot.closed,
+                                        self.productKey.bind(self), self.toCases.bind(self));
+                                } catch (error) { NUT.alert(error.message, 'red'); return; }
                                 var miss = Object.keys(self.unmapped);
                                 if (miss.length) {
                                     NUT.notify("Mã sản phẩm chưa có cột báo cáo, không được cộng: " + miss.join(", "), "yellow");
@@ -682,14 +694,15 @@ var DailySanLuongReport = {
             var NCT = CT.length;
 
             var soNgay = new Date(nam, thang, 0).getDate();
-            // Tuần thứ Hai–Chủ nhật, chỉ gồm các ngày trong tháng đang chọn.
+            // Tuần thứ Hai–Chủ nhật trong tháng; tuần 5 nhận toàn bộ ngày còn lại để không có tuần 6.
             var weeks = [];
             var weekByDay = [];
             var weekEnd = 7 - ((new Date(nam, thang - 1, 1).getDay() + 6) % 7);
             for (var start = 1; start <= soNgay; start = weekEnd + 1, weekEnd += 7) {
-                var end = Math.min(weekEnd, soNgay);
+                var end = weeks.length === 4 ? soNgay : Math.min(weekEnd, soNgay);
                 for (var day = start; day <= end; day++) weekByDay[day] = weeks.length;
                 weeks.push({ start: start, end: end });
+                if (end === soNgay) break;
             }
 
             var weeklyLabels = P.map(function (p) {

@@ -144,7 +144,7 @@ var DailyChamCongReport = {
                 where: where,
                 orderby: "sttkv,stt,manhanvien,madiemban,ngay,lan",
                 limit: 20000
-            }, function (res) {
+            }, async function (res) {
                 if (!res.success) {
                     NUT.notify("Không đọc được dữ liệu chamcong_v.", "red");
                     return;
@@ -165,6 +165,10 @@ var DailyChamCongReport = {
                     return;
                 }
 
+                try {
+                    if (typeof ChotThangData === 'undefined') await import('./ChotThangData.js');
+                    data = (await ChotThangData.report(DailyChamCongReport.url, data, nam, thang, thiTruong, employeeTag, viTri)).records;
+                } catch (error) { NUT.notify(error.message, 'red'); return; }
                 DailyChamCongReport.renderReport(
                     data,
                     nam,
@@ -514,7 +518,7 @@ var DailyChamCongReport = {
                 }
 
                 // --- Có mã chấm công (báo nghỉ) → ghi đè ô ngày + đếm loại (mỗi ngày mỗi mã một lần) ---
-                if (rec.chamcong) {
+                if (rec.chamcong && !(rec._chot && !isNaN(Number(String(rec.chamcong).replace(',', '.'))))) {
                     var code = String(rec.chamcong).trim().toUpperCase();
                     dayCells[day].textContent = code;
 

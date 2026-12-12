@@ -113,7 +113,11 @@ var Hrmsbaocaolamviecnv = {
 		var data = { cong: 0, goal: {}, tdLine: {}, focusGoal: {}, hasTarget: false, sold: {}, today: {}, names: {}, partners: {}, visits: 0, days: 0, hoten: "" };
 		var pending = 4, failed = false;
 		var fail = function (m) { if (failed) return; failed = true; NUT.notify(m || "Không đọc được dữ liệu báo cáo. Vui lòng thử lại.", "red"); };
-		var step = function () { if (!failed && --pending === 0) { me.show(data, ky); if (done) done(); } };
+		var step = function () {
+			if (!failed && --pending === 0) me.applyChot(data, ky).then(function () {
+				if (!failed) { me.show(data, ky); if (done) done(); }
+			}).catch(function (e) { fail(e.message); });
+		};
 
 		sel("ba_ungvien", { select: "manhanvien,hoten,status", where: [["manhanvien", "=", emp]] }, function (uv) {
 			var ds = uv || [];
@@ -206,6 +210,18 @@ var Hrmsbaocaolamviecnv = {
 	},
 
 	// Deduplicate attendance and cap each employee's daily work at one day.
+	applyChot: async function (data, ky) {
+		if (typeof ChotThangData === 'undefined') await import('./ChotThangData.js');
+		var emp = this.EMP(), finalData = await ChotThangData.monthly(this.url, ky.nam, ky.thang, emp);
+		if (!finalData) return;
+		data.cong = finalData.cong.get(emp.toUpperCase()) || 0;
+		data.sold = {}; data.today = {};
+		finalData.sales.forEach(function (r) {
+			var units = r.cases * finalData.ket[r.masanpham];
+			data.sold[r.masanpham] = (data.sold[r.masanpham] || 0) + units;
+			if (Number(r.ngaylamviec.slice(-2)) === Number(ky.ngay)) data.today[r.masanpham] = (data.today[r.masanpham] || 0) + units;
+		});
+	},
 	tinhCong: function (records) {
 		var seen = Object.create(null), byDay = Object.create(null);
 		records.forEach(function (r) {

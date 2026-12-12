@@ -313,6 +313,17 @@ var MonthlyMS01Report = {
                 records = records.filter(function (r) { return r.manhanvien === employeeTag; });
                 heads = heads.filter(function (r) { return r.manhanvien === employeeTag; });
             }
+            if (typeof ChotThangData === 'undefined') await import('./ChotThangData.js');
+            var closed = ChotThangData.scoped(await ChotThangData.load(self.url, nam, thang), manv);
+            if (makhuvuc) {
+                ['cong', 'sanluong'].forEach(function (type) {
+                    closed[type] = closed[type].filter(function (r) {
+                        var t = closed.templates.get(ChotThangData.key(r.manhanvien, r.madiemban));
+                        return t && U.str(t.makhuvuc) === U.str(makhuvuc);
+                    });
+                });
+            }
+            records = ChotThangData.attendance(records, closed);
 
             if (!records.length) {
                 NUT.notify("Không có dữ liệu báo cáo!", "yellow");
@@ -322,7 +333,7 @@ var MonthlyMS01Report = {
             // chỉ lấy chi tiết của các lần có Check IN (chỉ những lần này có sản lượng)
             var ids = [], seen = Object.create(null);
             records.forEach(function (r) {
-                if (r.idchamcong === null || r.idchamcong === undefined || !U.str(r.thoigianden)) return;
+                if (r.idchamcong === null || r.idchamcong === undefined || r._chotSynthetic || !U.str(r.thoigianden)) return;
                 var id = String(r.idchamcong);
                 if (!seen[id]) { seen[id] = true; ids.push(id); }
             });
@@ -337,7 +348,7 @@ var MonthlyMS01Report = {
 
             var model = self.buildModel({
                 nam: nam, thang: thang, thiTruongText: thiTruongText,
-                records: records, details: parts[0], cvRows: cvRows,
+                records: records, details: parts[0], cvRows: cvRows, closed: closed,
                 ctHeads: heads, ctDetails: parts[1], sanpham: sanpham
             });
 
@@ -441,7 +452,7 @@ var MonthlyMS01Report = {
         var pagesBy = Object.create(null), order = [];
         records.forEach(function (r) {
             var ma = U.str(r.manhanvien), pt = U.str(r.madiemban);
-            if (!ma || !pt || (!U.str(r.thoigianden) && !r.reportCong && !U.str(r.chamcong))) return;
+            if (!ma || !pt || (!U.str(r.thoigianden) && !r.reportCong && !U.str(r.chamcong) && !r._chotSynthetic)) return;
             var key = ma + "\u0001" + pt;
             var p = pagesBy[key];
             if (!p) { p = pagesBy[key] = { ma: ma, pt: pt, recs: [], info: r }; order.push(p); }
@@ -501,6 +512,22 @@ var MonthlyMS01Report = {
             });
 
             // 4 khối x 8 cột chuỗi hiển thị cho từng ngày
+            if (inp.closed && inp.closed.sanluong.length) {
+                var rawSales = ChotThangData.sales(inp.records, inp.details || []);
+                inp.closed.sanluong.forEach(function (c) {
+                    if (U.str(c.manhanvien) !== p.ma || U.str(c.madiemban) !== p.pt) return;
+                    var code = U.str(c.masanpham).toUpperCase(), product = self.products[code], originalColumn = codeCol[code], ci = originalColumn;
+                    if (!product) return;
+                    if (ci === undefined && code === 'TRUCBACH') ci = codeCol.TRUCBACHL;
+                    var day = Number(ChotThangData.day(c.ngaylamviec).slice(-2)), cases = Number(c.sanluong_chot ?? c.sanluong_goc);
+                    var raw = rawSales.get(ChotThangData.key(p.ma, p.pt, ChotThangData.day(c.ngaylamviec), code)) || 0;
+                    if (ci !== undefined) {
+                        var daily = days[day] || (days[day] = []), cell = daily[ci] || (daily[ci] = {a: null, n: null, c: null, ban: 0});
+                        cell.ban = ChotThangData.round((cell.ban || 0) - (originalColumn === undefined ? 0 : raw) + cases * Number(c.hesoqd));
+                    }
+                    soldByGroup[groupIndex[product.g]] += cases - raw / ketOf[code];
+                });
+            }
             var rows = [];
             for (var dd = 1; dd <= nDays; dd++) {
                 var out = [], src = days[dd] || [];
