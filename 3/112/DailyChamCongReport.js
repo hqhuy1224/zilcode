@@ -54,10 +54,14 @@ var DailyChamCongReport = {
                 "<tr>" +
                     "<td>Vị trí</td>" +
                     "<td colspan='3'>" +
-                        "<select id='cbo_ViTri'>" +
-                           "<option value='' selected></option>" +
+                        "<select id='cbo_ViTri' name='cbo_ViTri'>" +
+                            "<option value='' selected>-- Tất cả --</option>" +
                             "<option value='BA'>BA</option>" +
-                            "<option value='BA_'>BA_PartTime</option>" +
+                            "<option value='BA_PT'>BA_PartTime</option>" +
+                            "<option value='TL'>TL</option>" +
+                            "<option value='TF'>TF</option>" +
+                            "<option value='PG_Moving'>PG Moving</option>" +
+                            "<option value='NVTT'>NVTT</option>" +
                         "</select>" +
                     "</td>" +
                 "</tr>"
@@ -144,7 +148,7 @@ var DailyChamCongReport = {
                 where: where,
                 orderby: "sttkv,stt,manhanvien,madiemban,ngay,lan",
                 limit: 20000
-            }, async function (res) {
+            }, function (res) {
                 if (!res.success) {
                     NUT.notify("Không đọc được dữ liệu chamcong_v.", "red");
                     return;
@@ -165,11 +169,7 @@ var DailyChamCongReport = {
                     return;
                 }
 
-                try {
-                    if (typeof ChotThangData === 'undefined') await import('./ChotThangData.js');
-                    data = (await ChotThangData.report(DailyChamCongReport.url, data, nam, thang, thiTruong, employeeTag, viTri)).records;
-                } catch (error) { NUT.notify(error.message, 'red'); return; }
-                DailyChamCongReport.renderReport(
+                DailyChamCongReport.renderReport( //1204
                     data,
                     nam,
                     thang,
@@ -390,6 +390,7 @@ var DailyChamCongReport = {
             var dayCells = null;   // day → td
             var stt = 0;
             var dayCong = null;    // day → công của dòng này trong ngày
+            var dayLeave = null;   // day → mã nghỉ ưu tiên hiển thị hơn công
             var leaveSeen = null;  // day|mã nghỉ đã đếm
             var sum = [0, 0, 0, 0, 0, 0, 0, 0, 0]; // [thucte, giamtru, tong, KL, KLO, N, NL, S, E]
             var total = [];        // tổng theo từng ngày (index = ngày)
@@ -436,6 +437,7 @@ var DailyChamCongReport = {
                 stt++;
                 oldNgay = null;
                 dayCong = Object.create(null);
+                dayLeave = Object.create(null);
                 leaveSeen = Object.create(null);
                 sum = [0, 0, 0, 0, 0, 0, 0, 0, 0];
                 notes = [];
@@ -510,16 +512,19 @@ var DailyChamCongReport = {
                 if (cong > 0) {
                     dayCong[day] = (dayCong[day] || 0) + cong;
 
-                    dayCells[day].textContent = formatNumber(dayCong[day]);
+                    if (!dayLeave[day]) dayCells[day].textContent = formatNumber(dayCong[day]);
 
                     sum[0] += cong;
                     sum[2] += cong;
                     total[day] += cong;
                 }
 
-                // --- Có mã chấm công (báo nghỉ) → ghi đè ô ngày + đếm loại (mỗi ngày mỗi mã một lần) ---
-                if (rec.chamcong && !(rec._chot && !isNaN(Number(String(rec.chamcong).replace(',', '.'))))) {
-                    var code = String(rec.chamcong).trim().toUpperCase();
+                // --- Mã ngày công hợp lệ (báo nghỉ) → ghi đè ô ngày + đếm loại ---
+                // Giá trị số trong chamcong (0, 0.5, 1) là dữ liệu công cũ/nguồn,
+                // không phải mã hiển thị; công thực tế đã lấy từ rec.cong ở trên.
+                var code = String(rec.chamcong == null ? "" : rec.chamcong).trim().toUpperCase();
+                if (self.lookupCol[code] != null) {
+                    dayLeave[day] = code;
                     dayCells[day].textContent = code;
 
                     var colIdx = self.lookupCol[code];

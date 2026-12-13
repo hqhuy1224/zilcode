@@ -13,7 +13,7 @@ var MonthlyMS02Report={
 			modal:true,
 			width: 360,
 			height: 200,
-			body: "<table style='margin:auto'><tr><td>Năm</td><td><input id='num_Year' style='width:60px' type='number' value='"+now.getFullYear()+"'/></td><td>Tháng</td><td><input id='num_Month' style='width:60px' type='number' value='"+(now.getMonth()+1)+"'/></td></tr><tr><td>Đối tác</td><td>HABECO</td>"+(n$.user.tag?"<td></td><td>":"<td>Khu vực</td><td>"+NUT.outerCboHTML(NUT.domains[1201].items,"cbo_ThiTruong"))+"</td></tr><tr><td>Vị trí</td><td colspan='3'><select id='cbo_ViTriLv'><option value='' selected>---Tất cả--</option><option value='BA'>BA</option><option value='BA_'>BA_PartTime</option></select></td></tr><tr><td></td><td colspan='3'></td></tr></table>",
+			body: "<table style='margin:auto'><tr><td>Năm</td><td><input id='num_Year' style='width:60px' type='number' value='"+now.getFullYear()+"'/></td><td>Tháng</td><td><input id='num_Month' style='width:60px' type='number' value='"+(now.getMonth()+1)+"'/></td></tr><tr><td>Đối tác</td><td>HABECO</td>"+(n$.user.tag?"<td></td><td>":"<td>Khu vực</td><td>"+NUT.outerCboHTML(NUT.domains[1201].items,"cbo_ThiTruong"))+"</td></tr><tr><td>Vị trí</td><td colspan='3'><select id='cbo_ViTriLv'><option value='' selected>---Tất cả--</option><option value='BA'>BA</option><option value='BA_PT'>BA_PartTime</option><option value='TL'>TL</option><option value='TF'>TF</option><option value='PG_Moving'>PG Moving</option><option value='NVTT'>NVTT</option></select></td></tr><tr><td></td><td colspan='3'></td></tr></table>",
 			buttons: '<button class="w2ui-btn" onclick="NUT.w2popup.close()">⛌ Close</button><button class="w2ui-btn" onclick="MonthlyMS02Report.runReport()">✔️ Xuất báo cáo</button>'
 		})
 	},

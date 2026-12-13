@@ -37,7 +37,11 @@ var DailyCheckInoutReport = {
                         "<select id='cbo_ViTri' name='cbo_ViTri'>" +
                             "<option value='' selected>-- Tất cả --</option>" +
                             "<option value='BA'>BA</option>" +
-                            "<option value='BA_'>BA_PartTime</option>" +
+                            "<option value='BA_PT'>BA_PartTime</option>" +
+                            "<option value='TL'>TL</option>" +
+                            "<option value='TF'>TF</option>" +
+                            "<option value='PG_Moving'>PG Moving</option>" +
+                            "<option value='NVTT'>NVTT</option>" +
                         "</select>" +
                     "</td>" +
                 "</tr>"

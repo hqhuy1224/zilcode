@@ -215,13 +215,6 @@ var SummaryTinhReport = {
                         "</td>" +
                     "</tr>" +
 
-                    "<tr><td colspan='4'>" +
-                        "<input id='sumEdit' type='checkbox'>" +
-                        "<label for='sumEdit'>" +
-                            "Dùng dữ liệu hiệu chỉnh" +
-                        "</label>" +
-                    "</td></tr>" +
-
                     "</table>",
 
                 buttons:
@@ -272,15 +265,15 @@ var SummaryTinhReport = {
             document.getElementById("sumProvince").value
         );
 
-        var edit = document
-            .getElementById("sumEdit").checked ? 1 : 0;
+        // var edit = document
+        //     .getElementById("sumEdit").checked ? 1 : 0;
 
         // Không lọc thị trường hoặc vị trí.
         var where = [
             ["nam", "=", year],
             ["thang", "=", month],
-            ["madoitac", "=", self.madoitac],
-            ["dulieu", "=", edit]
+            ["madoitac", "=", self.madoitac]
+            // ["dulieu", "=", edit]
         ];
 
         var win;
@@ -292,14 +285,18 @@ var SummaryTinhReport = {
         if (useHelpers) {
             if (!NUT.reserveReportWindow(self)) return;
         } else {
-            win = window.open("about:blank");
+            NUT.notify(
+                "Không có dữ liệu báo cáo.",
+                "yellow"
+            );
+            // win = window.open("about:blank");
 
-            if (!win) {
-                return NUT.notify(
-                    "Trình duyệt chặn cửa sổ báo cáo.",
-                    "yellow"
-                );
-            }
+            // if (!win) {
+            //     return NUT.notify(
+            //         "Trình duyệt chặn cửa sổ báo cáo.",
+            //         "yellow"
+            //     );
+            // }
         }
 
         try {
@@ -331,9 +328,7 @@ var SummaryTinhReport = {
 
                 self.sel(self.viewName, {
                     limit: 20000,
-                    where: headWhere.concat([
-                        ["dulieu", "=", edit]
-                    ])
+                    where: headWhere
                 })
             ]);
 
