@@ -141,10 +141,10 @@ var HrmsBaoCaoPhieuLuongNV = {
 	BIEN_KPI: { congchuan: "k1", ngaycong: "k2", khoan: "k3", thucdat: "k4", khoantd: "k5", thucdattd: "k6", tacphong: "k7", tyledat: "k8", tyletd: "k9" },
 	CONG_CHUAN: 26,
 	DIEM_TAC_PHONG: 100,
-	MA_PHEP: "KL", MA_LE: "NL",
+	MA_PHEP: "KL", MA_LE: ["LE", "TET", "NGHIBU", "NGHICTY"],
 	// Mẫu ô công thức (dùng khi ô trống; chép vào ô để chỉnh)
 	CONG_THUC: {
-		// hotroluong: "ngayphep=2" = tối đa 2 ngày phép có lương/tháng, ô trống = không tính
+		// hotroluong có cấu hình = bật hỗ trợ phép, tối đa 1 ngày KL có lương/tháng; ô trống = không tính
 		letet: "tiennghile=luongngay*songaynghile; " +
 			"tienlamle=luongngay*songaylamle*hesole; " +
 			"thuongle=tienthuongle(200000)*songayle; " +

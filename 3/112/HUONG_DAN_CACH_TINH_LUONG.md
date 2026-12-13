@@ -61,7 +61,7 @@ Mức tiền của BA cố định, Moving, TF hoặc TL phải đọc từ dòn
 
 Phiếu cá nhân và MS06 đều đọc `chamcong_v` theo nhân viên, tháng/năm và `dulieu = 0`. Công đi làm lấy từ trường `cong` do SQL tính theo thời gian Check IN/OUT, không lấy giá trị số trong `chamcong`. Các dòng JOIN trùng được bỏ theo `idchamcong` trước khi cộng công.
 
-SQL trả `cong = 0` khi chưa Check OUT hoặc thời gian dưới 90 phút; từ 90 đến dưới 240 phút trả `0.5`; từ 240 phút trở lên trả `1`. Các dòng cùng ngày được cộng rồi giới hạn tối đa một công/người/ngày; giá trị âm không được cộng. Mã `P` và `NL` trong `chamcong` vẫn được xử lý riêng cho phép và lễ.
+SQL trả `cong = 0` khi chưa Check OUT hoặc thời gian dưới 90 phút; từ 90 đến dưới 240 phút trả `0.5`; từ 240 phút trở lên trả `1`. Các dòng cùng ngày được cộng rồi giới hạn tối đa một công/người/ngày; giá trị âm không được cộng. Mã `KL` là phép; các mã `LE`, `TET`, `NGHIBU`, `NGHICTY` là ngày lễ/tết.
 
 | Ký hiệu trong tài liệu | Ý nghĩa |
 | --- | --- |
@@ -178,11 +178,11 @@ Không thể suy ra đơn giá/thang thưởng thực tế của từng vị tr�
 
 ### Phép có lương
 
-Số ngày phép gốc là số ngày khác nhau được chấm mã `P`. Ô `mucluong.hotroluong` quyết định số ngày được hỗ trợ:
+Số ngày phép gốc là số ngày khác nhau được chấm mã `KL`. Tất cả các ngày `KL` vẫn được ghi nhận là ngày nghỉ phép, nhưng mỗi tháng chỉ được hưởng lương tối đa một ngày. Ô `mucluong.hotroluong` chỉ quyết định có bật hỗ trợ phép hay không:
 
 - Để trống: không tính hỗ trợ phép.
-- `ngayphep=2`, số `2`, hoặc dạng `MIN(ngayphep,2)`: hỗ trợ tối đa hai ngày phép thực tế.
-- Biểu thức khác: kết quả công thức được hiểu là số ngày hỗ trợ, chặn tối thiểu bằng 0; không tự áp lại giới hạn theo số ngày phép thực tế.
+- Có cấu hình ngày phép: hỗ trợ tối đa một ngày `KL` thực tế trong tháng, dù nhân viên nghỉ nhiều lần.
+- Biểu thức khác: kết quả công thức được hiểu là số ngày hỗ trợ, chặn tối thiểu bằng 0 và vẫn giới hạn tối đa một ngày.
 
 ```text
 Tiền hỗ trợ phép = ROUND(Lương ngày × Số ngày được hỗ trợ)
@@ -192,7 +192,7 @@ Nhánh lương tháng dùng `L / 26`; part-time dùng `L`. Cột AW của MS06 h
 
 ### Lễ/Tết
 
-Ngày lễ được xác định từ bảng `ngayle`; thông thường chỉ lấy những ngày sau mốc làm đủ một tháng từ ngày bắt đầu sớm nhất và không sau ngày thôi việc. Nếu không có ngày bắt đầu, code hiện không áp được điều kiện đủ một tháng. Mã chấm công `NL` còn được bổ sung trực tiếp vào danh sách lễ, kể cả khi ngày đó chưa có trong bảng.
+Ngày lễ được xác định từ bảng `ngayle`; thông thường chỉ lấy những ngày sau mốc làm đủ một tháng từ ngày bắt đầu sớm nhất và không sau ngày thôi việc. Nếu không có ngày bắt đầu, code hiện không áp được điều kiện đủ một tháng. Các mã chấm công `LE`, `TET`, `NGHIBU`, `NGHICTY` được bổ sung trực tiếp vào danh sách lễ, kể cả khi ngày đó chưa có trong bảng.
 
 Hệ số lấy từ `ngayle.hesoluong`, mặc định bằng 3. Nếu nhiều khai báo trùng ngày thì lấy hệ số cao nhất.
 

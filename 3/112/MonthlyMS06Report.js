@@ -36,14 +36,16 @@ var MonthlyMS06Report = {
         });
     },
 
-    select: function (table, where, orderby) {
+    select: function (table, where, orderby, fields) {
         var service = NUT.services[this.serviceIndex], limit = this.limit;
         return new Promise(function (resolve, reject) {
             if (!service || !service.url) return reject(new Error("Thiếu cấu hình dịch vụ dữ liệu số 3."));
             var timer = setTimeout(function () { reject(new Error(
                 "Quá thời gian đọc " + table + ".")); }, 60000);
             try {
-                NUT.ds.select({ url: service.url + "data/" + table, where: where, orderby: orderby, limit: limit }, function (response) {
+                var query = { url: service.url + "data/" + table, where: where, orderby: orderby, limit: limit };
+                if (fields) query.select = fields;
+                NUT.ds.select(query, function (response) {
                     clearTimeout(timer);
                     if (!response || !response.success || !Array.isArray(response.result)) {
                         return reject(new Error("Không đọc được " + table + "."));
@@ -81,7 +83,8 @@ var MonthlyMS06Report = {
             this.select("ba_hopdong", [["ngaybatdau", "<=", last],
                 ["or", ["ngayketthuc", "is", null], ["ngayketthuc", ">=", first]]]),
             this.select("chitieu", period.concat(partner)),
-            this.select("bangluong"), this.select("ngayle"), this.select("khuvuc"),
+            this.select("bangluong"), this.select("ngayle", null, null,
+                "idngayle,tenngayle,loaingay,tungay,denngay,hesoluong"), this.select("khuvuc"),
             this.select("vitrilv"), this.select("loaiphucap"), this.select("diemban"),
             this.select("chucvuhabeco", [["machucvu", "in", "TF','TL"]])
         ]);
@@ -383,7 +386,7 @@ var MonthlyMS06Report = {
             BIEN_KPI: { congchuan: "k1", ngaycong: "k2", khoan: "k3", thucdat: "k4", khoantd: "k5", thucdattd: "k6", tacphong: "k7", tyledat: "k8", tyletd: "k9" },
             CONG_CHUAN: 26,
             DIEM_TAC_PHONG: 100,
-            MA_PHEP: "P", MA_LE: "NL",
+            MA_PHEP: "KL", MA_LE: ["LE", "TET", "NGHIBU", "NGHICTY"],
             HE_SO_LE: 3,   // hệ số ngày lễ mặc định
             LE_THANG: 1,   // làm đủ số tháng này mới được hưởng ngày lễ
             GIAM_TRU_BAN_THAN: 15500000,
@@ -635,7 +638,15 @@ var MonthlyMS06Report = {
                 var theoNgay = {};
                 cc.forEach(function (c) { theoNgay[c.ngay] = (theoNgay[c.ngay] || 0) + c.cong; });
                 var nc = Object.keys(theoNgay).reduce(function (s, d) { return s + Math.min(1, theoNgay[d]); }, 0);
-                var ngayMa = function (ma2) { var d = {}; cc.forEach(function (c) { if (c.chamcong === ma2) d[c.ngay] = 1; }); return d; };
+                var ngayMa = function (ma2) {
+                    var ma = Array.isArray(ma2) ? ma2 : [ma2];
+                    ma = ma.map(function (x) { return String(x).trim().toUpperCase(); });
+                    var d = {};
+                    cc.forEach(function (c) {
+                        if (ma.indexOf(String(c.chamcong || "").trim().toUpperCase()) >= 0) d[c.ngay] = 1;
+                    });
+                    return d;
+                };
                 var ngayPhep = Object.keys(ngayMa(me.MA_PHEP)).length;
 
                 // Ngày lễ trong tháng theo bảng ngayle, chỉ tính khi đã làm đủ LE_THANG tháng; dsLe[ngày] = hệ số
@@ -657,8 +668,8 @@ var MonthlyMS06Report = {
                         dsLe[k] = Math.max(dsLe[k] || 0, heso);
                     }
                 });
-                var maNL = ngayMa(me.MA_LE);   // ngày chấm mã NL cũng tính là nghỉ lễ
-                Object.keys(maNL).forEach(function (k) { if (!(k in dsLe)) dsLe[k] = me.HE_SO_LE; });
+                var maLe = ngayMa(me.MA_LE);   // ngày chấm mã lễ/tết cũng tính là nghỉ lễ
+                Object.keys(maLe).forEach(function (k) { if (!(k in dsLe)) dsLe[k] = me.HE_SO_LE; });
                 var ngayLe = 0, congLeLam = 0, heSoLeLam = 0, congLeHeSo = 0;
                 Object.keys(dsLe).forEach(function (k) {
                     var cong = Math.min(1, theoNgay[k] || 0);
@@ -766,7 +777,8 @@ var MonthlyMS06Report = {
 
                 // Hỗ trợ lương: số ngày phép có lương (ô trống = không tính)
                 var coHT = me.oCo(muc.hotroluong), soPhep = me.soNgayPhep(muc);
-                var ngayHT = !coHT ? 0 : Math.max(0, soPhep != null ? Math.min(ngayPhep, soPhep) : ct("hotroluong"));
+                // KL vẫn được ghi nhận đủ trong ngày phép, nhưng mỗi tháng chỉ hưởng lương tối đa một ngày.
+                var ngayHT = !coHT ? 0 : Math.max(0, soPhep != null ? Math.min(ngayPhep, soPhep, 1) : Math.min(ct("hotroluong"), 1));
                 V.luongngay = partTime ? lcb : lcb / CC;
                 V.parttime = partTime ? 1 : 0;
                 V.ngaylelam = congLeLam; V.congleheso = congLeHeSo; V.songayle = Object.keys(dsLe).length;
