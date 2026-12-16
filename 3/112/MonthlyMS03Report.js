@@ -381,9 +381,6 @@ var MonthlyMS03Report = {
                 })
             ]);
 
-            if (typeof ChotThangData === 'undefined') await import('./ChotThangData.js');
-            var finalData = await ChotThangData.monthly(self.url, nam, thang, '', thiTruong, vitrilv, records);
-            if (finalData) records = finalData.records;
             var model = self.buildModel({
                 nam: nam,
                 thang: thang,
@@ -396,7 +393,7 @@ var MonthlyMS03Report = {
                 phankhu: U.uniq(records.map(function (r) {
                     return r.phankhu;
                 })).join(", ") || thiTruongText,
-                ms03: parts[1], finalData: finalData
+                ms03: parts[1]
             });
 
             await self.openReport(model);
@@ -637,15 +634,6 @@ var MonthlyMS03Report = {
                     ? Math.max(0, U.num(v[g.key + "_ket"]))
                     : 0;
             });
-            if (inp.finalData) {
-                cong[e.ma] = inp.finalData.cong.get(e.ma.toUpperCase()) || 0;
-                dat = G.map(function () { return 0; });
-                inp.finalData.sales.forEach(function (r) {
-                    var product = self.products[r.masanpham];
-                    if (r.manhanvien === e.ma.toUpperCase() && product) dat[groupIndex[product.g]] += r.cases;
-                });
-            }
-
             var ct = target[e.ma] || null;
             var flags = focusByNv[e.ma] || U.zeros(NG);
             var khoan = ct ? ct.slice() : U.zeros(NG);
@@ -658,7 +646,7 @@ var MonthlyMS03Report = {
             });
 
             if (!ct) noCt++;
-            if (!viewBy[e.ma] && !inp.finalData) noView++;
+            if (!viewBy[e.ma]) noView++;
 
             rows.push({
                 ma: e.ma,

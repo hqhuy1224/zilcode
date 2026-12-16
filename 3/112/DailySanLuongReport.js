@@ -172,7 +172,7 @@ var DailySanLuongReport = {
                 "<tr>" +
                     "<td>Vị trí</td>" +
                     "<td colspan='3'>" +
-                        "<select id='cbo_ViTriLv' name='cbo_ViTri'>" +
+                        "<select id='cbo_ViTri' name='cbo_ViTri'>" +
                             "<option value='' selected>-- Tất cả --</option>" +
                             "<option value='BA'>BA</option>" +
                             "<option value='BA_PT'>BA_PartTime</option>" +
@@ -233,13 +233,11 @@ var DailySanLuongReport = {
         records.forEach(function (r) {
             var id = r.idchamcong;
 
-            if (id == null || recIsSynthetic(r) || seen[id]) return;
+            if (id == null || seen[id]) return;
 
             seen[id] = true;
             ids.push(id);
         });
-        function recIsSynthetic(r) { return !!r._chotSynthetic; }
-
         if (!ids.length) {
             records.forEach(function (rec) {
                 rec.soldCases = Object.create(null);
@@ -400,7 +398,7 @@ var DailySanLuongReport = {
         }
 
         var vitrilv = employeeTag ? "" : document
-            .getElementById("cbo_ViTriLv").value;
+            .getElementById("cbo_ViTri").value;
 
         // var dulieu = document
         //     .getElementById("chk_Edit").checked ? 1 : 0;
@@ -507,45 +505,27 @@ var DailySanLuongReport = {
                     }
 
                     self.unmapped = {};
-                    var chot;
-                    try {
-                        if (typeof ChotThangData === 'undefined') await import('./ChotThangData.js');
-                        chot = await ChotThangData.report(self.url, data, nam, thang, thiTruong, employeeTag, vitrilv);
-                        data = chot.records;
-                    } catch (error) { NUT.alert(error.message, 'red'); return; }
-                        self.attachSoldQty(
-                            data,
-                            function (rowsWithSold) {
-                                try {
-                                    rowsWithSold = ChotThangData.applySales(rowsWithSold, chot.closed,
-                                        self.productKey.bind(self), self.toCases.bind(self));
-                                } catch (error) { NUT.alert(error.message, 'red'); return; }
-                                var miss = Object.keys(self.unmapped);
-                                if (miss.length) {
-                                    NUT.notify("Mã sản phẩm chưa có cột báo cáo, không được cộng: " + miss.join(", "), "yellow");
-                                }
-
-                                // if (miss.length) {
-                                //     NUT.alert(
-                                //         "Mã sản phẩm không có cột " +
-                                //         "trong báo cáo: " +
-                                //         miss.join(", "),
-                                //         "yellow"
-                                //     );
-                                // }
-
-                                self.renderReport(
-                                    rowsWithSold,
-                                    nam,
-                                    thang,
-                                    thiTruongText,
-                                    lookupTL,
-                                    lookupTF,
-                                    gdcn,
-                                    lookupChiTieu
-                                );
+                    self.attachSoldQty(
+                        data,
+                        function (rowsWithSold) {
+                            var miss = Object.keys(self.unmapped);
+                            if (miss.length) {
+                                NUT.notify("Mã sản phẩm chưa có cột báo cáo, không được cộng: " + miss.join(", "), "yellow");
                             }
-                        );
+
+                            self.renderReport(
+                                rowsWithSold,
+                                nam,
+                                thang,
+                                thiTruongText,
+                                lookupTL,
+                                lookupTF,
+                                gdcn,
+                                lookupChiTieu
+                            );
+                        }
+                    );
+
                 });
             };
 
