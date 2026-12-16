@@ -38,6 +38,9 @@
         }
 
         .export-button:hover { background: #e9e9e9; }
+        .daily-editable { background: #fff7ed !important; cursor: text; }
+        .daily-editable input { border: 1px solid #d97706; padding: 2px 3px; }
+        .daily-invalid { border-color: #dc2626 !important; background: #fef2f2; }
 
         #divReport { background: #fff; }
 
@@ -128,6 +131,19 @@
             z-index: 3;
             border-top: 1px solid #000;
         }
+        #tblReport thead th { position: sticky; }
+        .daily-col-resizer {
+            position: absolute;
+            z-index: 4;
+            top: 0;
+            right: -3px;
+            width: 7px;
+            height: 100%;
+            cursor: col-resize;
+            touch-action: none;
+        }
+        .daily-col-resizer:hover,
+        .daily-col-resizer:active { background: rgba(37, 99, 235, .35); }
 
         #tblReport thead tr:first-child th { top: 0; height: 28px; }
         #tblReport thead tr:nth-child(2) th { top: 28px; height: 48px; font-size: 9px; }
@@ -294,6 +310,12 @@ window.addEventListener('afterprint', function () {
 
             function rowsHtml(rows, kind) {
                 var h = "";
+                function cellText(cell) {
+                    var input = cell.querySelector("input");
+                    return input
+                        ? input.value
+                        : cell.getAttribute("data-export-value") || cell.textContent;
+                }
                 for (var i = 0; i < rows.length; i++) {
                     var tr = rows[i];
                     var isTotal = (tr.className || "").indexOf("total-row") >= 0;
@@ -318,7 +340,7 @@ window.addEventListener('afterprint', function () {
                         h += "<td" +
                             (c.colSpan > 1 ? ' colspan="' + c.colSpan + '"' : "") +
                             (c.rowSpan > 1 ? ' rowspan="' + c.rowSpan + '"' : "") +
-                            ' style="' + st + '">' + esc(c.textContent) + "</td>";
+                            ' style="' + st + '">' + esc(cellText(c)) + "</td>";
                     }
                     h += "</tr>";
                 }

@@ -208,6 +208,40 @@ var DailySanLuongReport = {
         return quantity / ket;
     },
 
+    salesSourceKey: function (id, code) {
+        return String(id) + "\u0001" + String(code || "").trim().toUpperCase();
+    },
+
+    rebuildRecordSales: function (rec) {
+        var self = DailySanLuongReport;
+        var units = Object.create(null);
+        var cases = Object.create(null);
+        var exact = Object.create(null);
+
+        self.products.forEach(function (p) {
+            rec[p.key] = 0;
+            cases[p.key] = 0;
+        });
+
+        Object.keys(rec._dailySales || {}).forEach(function (code) {
+            var source = rec._dailySales[code];
+            var sold = Math.max(0, Number(source.sold) || 0);
+            var key = self.productKey(code);
+
+            if (!key) return;
+
+            exact[code] = sold;
+            units[key] = (units[key] || 0) + sold;
+            cases[key] += self.toCases(code, sold);
+        });
+
+        Object.keys(units).forEach(function (key) {
+            rec[key] = units[key];
+        });
+        rec.soldExact = exact;
+        rec.soldCases = cases;
+    },
+
     attachSoldQty: function (records, callback) {
         var self = DailySanLuongReport;
         NUT.ds.select({ url: self.url + "data/sanpham", select: "masanpham,ket", limit: 5000 }, function (res) {
@@ -242,6 +276,7 @@ var DailySanLuongReport = {
             records.forEach(function (rec) {
                 rec.soldCases = Object.create(null);
                 rec.soldExact = Object.create(null);
+                rec._dailySales = Object.create(null);
                 self.products.forEach(function (p) {
                     rec[p.key] = 0;
                 });
@@ -279,14 +314,25 @@ var DailySanLuongReport = {
                         rec[p.key] = 0;
                         rec.soldCases[p.key] = 0;
                     });
+                    rec._dailySales = Object.create(null);
                     Object.keys(bag).forEach(function (code) {
                         var x = bag[code], key = self.productKey(code);
-                        if (!key || !x.hasC) return;
-                        var sold = Math.max(0, x.a + x.n - x.c);
-                        rec.soldExact[code] = sold;
-                        rec[key] += sold;
-                        rec.soldCases[key] += self.toCases(code, sold);
+                        if (!key) return;
+                        rec._dailySales[code] = {
+                            key: self.salesSourceKey(rec.idchamcong, code),
+                            idchamcong: rec.idchamcong,
+                            idchamcongct: x.cId || null,
+                            masanpham: code,
+                            x: x.a,
+                            y: x.n,
+                            z: x.hasC ? x.c : null,
+                            baseZ: x.hasC ? x.c : null,
+                            sold: x.hasC ? Math.max(0, x.a + x.n - x.c) : 0,
+                            baseSold: x.hasC ? Math.max(0, x.a + x.n - x.c) : 0,
+                            hasZ: !!x.hasC
+                        };
                     });
+                    self.rebuildRecordSales(rec);
                 });
             } catch (error) {
                 NUT.alert(error.message, "red");
@@ -339,7 +385,8 @@ var DailySanLuongReport = {
                             a: 0,
                             n: 0,
                             c: 0,
-                            hasC: false
+                            hasC: false,
+                            cId: null
                         };
                     }
 
@@ -356,6 +403,7 @@ var DailySanLuongReport = {
                     } else if (kind === 1) {
                         bag[key].c += qty;
                         bag[key].hasC = true;
+                        bag[key].cId = row.idchamcongct || null;
                     }
                 });
 
@@ -518,6 +566,7 @@ var DailySanLuongReport = {
                                 nam,
                                 thang,
                                 thiTruongText,
+                                vitrilv,
                                 lookupTL,
                                 lookupTF,
                                 gdcn,
@@ -613,17 +662,88 @@ var DailySanLuongReport = {
         });
     },
 
+    draftStorageKey: function (nam, thang, thiTruong, vitrilv) {
+        var user = n$ && n$.user || {};
+        return [
+            "DailySanLuongReport",
+            user.siteid || "",
+            user.userid || user.username || user.tag || "",
+            nam,
+            thang,
+            thiTruong || "",
+            vitrilv || ""
+        ].join(":");
+    },
+
+    readDraft: function (key) {
+        try {
+            var raw = localStorage.getItem(key);
+            return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+            return null;
+        }
+    },
+
+    writeDraft: function (key, changes) {
+        try {
+            localStorage.setItem(key, JSON.stringify({
+                version: 1,
+                changes: changes,
+                savedAt: new Date().toISOString()
+            }));
+        } catch (e) {
+            console.warn("[DailySanLuongReport] Không lưu được bản nháp:", e.message);
+        }
+    },
+
+    removeDraft: function (key) {
+        try {
+            localStorage.removeItem(key);
+        } catch (e) {
+            console.warn("[DailySanLuongReport] Không xóa được bản nháp:", e.message);
+        }
+    },
+
+    applyDraft: function (records, draft) {
+        var self = DailySanLuongReport;
+        var changes = draft && draft.changes || {};
+
+        records.forEach(function (rec) {
+            Object.keys(rec._dailySales || {}).forEach(function (code) {
+                var source = rec._dailySales[code];
+                var change = changes[source.key];
+
+                if (!change || Number(source.baseZ == null ? null : source.baseZ) !== Number(change.baseZ)) return;
+
+                var sold = Number(change.sold);
+                var z = Number(source.x || 0) + Number(source.y || 0) - sold;
+
+                if (!Number.isInteger(sold) || sold < 0 || z < 0) return;
+
+                source.sold = sold;
+                source.z = z;
+                source.hasZ = true;
+            });
+            self.rebuildRecordSales(rec);
+        });
+    },
+
     renderReport: function (
         data,
         nam,
         thang,
         thiTruongText,
+        vitrilv,
         lookupTL,
         lookupTF,
         gdcn,
         lookupChiTieu
     ) {
         var self = DailySanLuongReport;
+        var draftKey = self.draftStorageKey(nam, thang, thiTruongText, vitrilv);
+        var draft = self.readDraft(draftKey);
+
+        self.applyDraft(data, draft);
 
         var win = window.open(
             "site/" + n$.user.siteid + "/" +
@@ -638,8 +758,474 @@ var DailySanLuongReport = {
             return;
         }
 
+        var editor = {
+            active: false,
+            saving: false,
+            draftNotice: !!draft,
+            timer: null
+        };
+        var widthStorageKey = draftKey + ":widths";
+
+        function readColumnWidths() {
+            try {
+                var raw = localStorage.getItem(widthStorageKey);
+                var values = raw ? JSON.parse(raw) : [];
+                return Array.isArray(values) ? values : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function writeColumnWidths(widths) {
+            try {
+                localStorage.setItem(widthStorageKey, JSON.stringify(widths));
+            } catch (e) {
+                console.warn("[DailySanLuongReport] Không lưu được độ rộng cột:", e.message);
+            }
+        }
+
+        function attachColumnResize(table, widths) {
+            var rows = table.tHead ? Array.prototype.slice.call(table.tHead.rows) : [];
+            var occupied = [];
+            var handles = [];
+
+            rows.forEach(function (tr, rowIndex) {
+                var col = 0;
+                Array.prototype.forEach.call(tr.cells, function (th) {
+                    while (occupied[col] && occupied[col] > rowIndex) col++;
+
+                    var span = th.colSpan || 1;
+                    var rowSpan = th.rowSpan || 1;
+                    var end = col + span - 1;
+
+                    if (rowSpan > 1 || rowIndex === rows.length - 1) {
+                        handles.push({ th: th, col: end });
+                    }
+
+                    for (var i = col; i <= end; i++) {
+                        occupied[i] = rowIndex + rowSpan;
+                    }
+                    col = end + 1;
+                });
+            });
+
+            handles.forEach(function (item) {
+                var handle = table.ownerDocument.createElement("span");
+                handle.className = "daily-col-resizer";
+                handle.title = "Kéo để đổi độ rộng cột";
+                item.th.appendChild(handle);
+
+                handle.addEventListener("pointerdown", function (event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+
+                    var colEl = table.querySelectorAll("col")[item.col];
+                    if (!colEl) return;
+
+                    var startX = event.clientX;
+                    var startWidth = parseFloat(colEl.style.width) ||
+                        item.th.getBoundingClientRect().width;
+                    var startTableWidth = table.getBoundingClientRect().width;
+                    var doc = table.ownerDocument;
+                    var minWidth = 42;
+
+                    function move(e) {
+                        var next = Math.max(minWidth, startWidth + e.clientX - startX);
+                        var delta = next - startWidth;
+                        colEl.style.width = next + "px";
+                        table.style.width = Math.max(100, startTableWidth + delta) + "px";
+                        widths[item.col] = Math.round(next);
+                    }
+
+                    function stop() {
+                        doc.removeEventListener("pointermove", move);
+                        doc.removeEventListener("pointerup", stop);
+                        doc.removeEventListener("pointercancel", stop);
+                        doc.body.style.userSelect = "";
+                        writeColumnWidths(widths);
+                    }
+
+                    doc.body.style.userSelect = "none";
+                    doc.addEventListener("pointermove", move);
+                    doc.addEventListener("pointerup", stop);
+                    doc.addEventListener("pointercancel", stop);
+                });
+            });
+        }
+
+        function allSources() {
+            var out = [];
+            data.forEach(function (rec) {
+                Object.keys(rec._dailySales || {}).forEach(function (code) {
+                    out.push({ rec: rec, source: rec._dailySales[code] });
+                });
+            });
+            return out;
+        }
+
+        function changedSources() {
+            return allSources().filter(function (item) {
+                return Number(item.source.sold) !== Number(item.source.baseSold);
+            });
+        }
+
+        function sourceForKey(key) {
+            var found = null;
+            allSources().some(function (item) {
+                if (item.source.key === key) {
+                    found = item;
+                    return true;
+                }
+                return false;
+            });
+            return found;
+        }
+
+        function saveDraft() {
+            var changes = {};
+            changedSources().forEach(function (item) {
+                changes[item.source.key] = {
+                    sold: Number(item.source.sold),
+                    baseZ: item.source.baseZ
+                };
+            });
+
+            if (Object.keys(changes).length) self.writeDraft(draftKey, changes);
+            else self.removeDraft(draftKey);
+            editor.draftNotice = Object.keys(changes).length > 0;
+        }
+
+        function setSourceSale(item, value) {
+            var source = item.source;
+            var sold = Number(value);
+            var z = Number(source.x || 0) + Number(source.y || 0) - sold;
+
+            if (!Number.isInteger(sold) || sold < 0) {
+                return { ok: false, message: "Sản lượng phải là số nguyên không âm." };
+            }
+            if (z < 0) {
+                return {
+                    ok: false,
+                    message: "Tồn cuối âm: " + source.masanpham +
+                        " (Tồn đầu + Nhập NPP không đủ cho sản lượng này)."
+                };
+            }
+
+            source.sold = sold;
+            source.z = z;
+            source.hasZ = true;
+            self.rebuildRecordSales(item.rec);
+            return { ok: true };
+        }
+
+        function sourceLabel(item) {
+            var source = item.source;
+            return source.masanpham + " · lần " + source.idchamcong +
+                " · Tồn đầu " + source.x +
+                " · Nhập " + source.y;
+        }
+
+        function setEditMessage(text, bad) {
+            var box = docById("dailyEditMessage");
+            if (!box) return;
+            box.textContent = text || "";
+            box.style.color = bad ? "#b91c1c" : "#166534";
+            box.hidden = !text;
+        }
+
+        function docById(id) {
+            return win.document && win.document.getElementById(id);
+        }
+
+        function focusInput(key) {
+            var input = null;
+            Array.prototype.some.call(
+                win.document.querySelectorAll("input[data-daily-source]"),
+                function (el) {
+                    if (el.getAttribute("data-daily-source") === key) {
+                        input = el;
+                        return true;
+                    }
+                    return false;
+                }
+            );
+            if (input) {
+                input.focus();
+                input.select();
+            }
+        }
+
+        function redraw(key) {
+            draw();
+            if (key) focusInput(key);
+        }
+
+        function scheduleRedraw(key) {
+            clearTimeout(editor.timer);
+            editor.timer = setTimeout(function () {
+                redraw(key);
+            }, 120);
+        }
+
+        function openDetailEditor(items) {
+            if (!editor.active || !items.length) return;
+            var old = docById("dailyDetailEditor");
+            if (old) old.remove();
+
+            var overlay = win.document.createElement("div");
+            overlay.id = "dailyDetailEditor";
+            overlay.style.cssText = "position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:16px";
+
+            var box = win.document.createElement("div");
+            box.style.cssText = "width:min(720px,100%);max-height:90vh;overflow:auto;background:#fff;border:1px solid #999;padding:14px;box-shadow:0 6px 24px rgba(0,0,0,.25)";
+            box.innerHTML = "<h3 style='margin:0 0 10px'>Chỉnh sản lượng chi tiết</h3>" +
+                "<p style='margin:0 0 10px;color:#555'>Sửa từng bản ghi nguồn. Tồn đầu và Nhập NPP được giữ cố định.</p>" +
+                "<table style='width:100%;border-collapse:collapse'>" +
+                "<thead><tr><th style='text-align:left'>Nguồn</th><th>Tồn đầu</th><th>Nhập</th><th>Sản lượng</th><th>Tồn cuối</th></tr></thead>" +
+                "<tbody></tbody></table>" +
+                "<div class='daily-detail-error' style='color:#b91c1c;min-height:20px;margin-top:8px'></div>" +
+                "<div style='display:flex;justify-content:flex-end;gap:8px;margin-top:10px'>" +
+                "<button type='button' data-action='cancel'>Hủy</button>" +
+                "<button type='button' data-action='ok'>Áp dụng</button></div>";
+            overlay.appendChild(box);
+            win.document.body.appendChild(overlay);
+
+            var tbody = box.querySelector("tbody");
+            items.forEach(function (item) {
+                var s = item.source;
+                var tr = win.document.createElement("tr");
+                tr.innerHTML = "<td>" + sourceLabel(item) + "</td>" +
+                    "<td style='text-align:right'>" + s.x + "</td>" +
+                    "<td style='text-align:right'>" + s.y + "</td>" +
+                    "<td><input type='number' min='0' step='1' value='" + s.sold + "' style='width:100%;box-sizing:border-box' data-source-key='" + s.key.replace(/"/g, "&quot;") + "'></td>" +
+                    "<td class='daily-detail-z' style='text-align:right'>" + s.z + "</td>";
+                tbody.appendChild(tr);
+                var input = tr.querySelector("input");
+                input.addEventListener("input", function () {
+                    var sold = Number(input.value);
+                    var z = Number(s.x || 0) + Number(s.y || 0) - sold;
+                    tr.querySelector(".daily-detail-z").textContent = String(z);
+                    if (!Number.isInteger(sold) || sold < 0 || z < 0) {
+                        input.style.borderColor = "#dc2626";
+                    } else {
+                        input.style.borderColor = "";
+                    }
+                });
+            });
+
+            box.querySelector("[data-action=cancel]").onclick = function () {
+                overlay.remove();
+            };
+            box.querySelector("[data-action=ok]").onclick = function () {
+                var invalid = "";
+                var values = [];
+                Array.prototype.forEach.call(tbody.querySelectorAll("input"), function (input) {
+                    var item = sourceForKey(input.getAttribute("data-source-key"));
+                    var sold = Number(input.value);
+                    var z = item
+                        ? Number(item.source.x || 0) + Number(item.source.y || 0) - sold
+                        : -1;
+                    if (!item || !Number.isInteger(sold) || sold < 0 || z < 0) {
+                        invalid = !item
+                            ? "Không tìm thấy nguồn dữ liệu."
+                            : z < 0
+                                ? "Có sản lượng làm tồn cuối âm."
+                                : "Sản lượng phải là số nguyên không âm.";
+                    } else {
+                        values.push({ item: item, sold: sold });
+                    }
+                });
+                if (invalid) {
+                    box.querySelector(".daily-detail-error").textContent = invalid;
+                    return;
+                }
+                values.forEach(function (value) {
+                    setSourceSale(value.item, value.sold);
+                });
+                overlay.remove();
+                saveDraft();
+                redraw();
+            };
+        }
+
+        function bindEditorCells() {
+            if (!editor.active) return;
+            Array.prototype.forEach.call(
+                win.document.querySelectorAll("input[data-daily-source]"),
+                function (input) {
+                    input.addEventListener("input", function () {
+                        var item = sourceForKey(input.getAttribute("data-daily-source"));
+                        var result = item && setSourceSale(item, Number(input.value));
+                        if (!result || !result.ok) {
+                            editor.invalid = true;
+                            input.setCustomValidity(result ? result.message : "Nguồn dữ liệu không tồn tại.");
+                            input.classList.add("daily-invalid");
+                            setEditMessage(result ? result.message : "Nguồn dữ liệu không tồn tại.", true);
+                            return;
+                        }
+                        editor.invalid = false;
+                        input.setCustomValidity("");
+                        input.classList.remove("daily-invalid");
+                        setEditMessage("", false);
+                        saveDraft();
+                        scheduleRedraw(item.source.key);
+                    });
+                }
+            );
+            Array.prototype.forEach.call(
+                win.document.querySelectorAll("[data-daily-detail]"),
+                function (cell) {
+                    cell.addEventListener("click", function () {
+                        var keys = JSON.parse(cell.getAttribute("data-daily-detail") || "[]");
+                        openDetailEditor(keys.map(sourceForKey).filter(Boolean));
+                    });
+                }
+            );
+        }
+
+        function ensureEditorControls(doc) {
+            var toolbar = doc.querySelector(".toolbar");
+            if (!toolbar || doc.getElementById("dailyEdit")) return;
+            toolbar.insertAdjacentHTML("beforeend",
+                "<button id='dailyEdit' type='button' class='export-button'>Chỉnh sửa</button>" +
+                "<button id='dailySave' type='button' class='export-button' hidden>Lưu</button>" +
+                "<button id='dailyCancel' type='button' class='export-button' hidden>Hủy</button>" +
+                "<span id='dailyEditMessage' hidden style='margin-left:8px;font-size:12px'></span>");
+            doc.getElementById("dailyEdit").onclick = function () {
+                editor.active = true;
+                setEditMessage(editor.draftNotice ? "Đã khôi phục bản nháp từ trình duyệt." : "", false);
+                draw();
+            };
+            doc.getElementById("dailyCancel").onclick = function () {
+                allSources().forEach(function (item) {
+                    item.source.sold = item.source.baseSold;
+                    item.source.z = item.source.baseZ;
+                    item.source.hasZ = item.source.baseZ != null;
+                    self.rebuildRecordSales(item.rec);
+                });
+                self.removeDraft(draftKey);
+                editor.draftNotice = false;
+                editor.active = false;
+                setEditMessage("", false);
+                draw();
+            };
+            doc.getElementById("dailySave").onclick = saveChanges;
+        }
+
+        function setEditorButtons() {
+            var edit = docById("dailyEdit"), save = docById("dailySave"), cancel = docById("dailyCancel");
+            if (!edit || !save || !cancel) return;
+            edit.hidden = editor.active;
+            save.hidden = !editor.active;
+            cancel.hidden = !editor.active;
+            save.disabled = editor.saving;
+            cancel.disabled = editor.saving;
+        }
+
+        function updateDetail(item) {
+            return new Promise(function (resolve, reject) {
+                var source = item.source;
+                if (source.idchamcongct == null) {
+                    NUT.ds.insert({
+                        url: self.url + "data/chamcong_ct",
+                        data: {
+                            idchamcong: source.idchamcong,
+                            masanpham: source.masanpham,
+                            daucuoi: 1,
+                            soluong: source.z
+                        }
+                    }, function (res) {
+                        if (!res || !res.success) return reject(new Error(res && res.result || "Không thêm được tồn cuối."));
+                        var raw = res.result;
+                        var id = Array.isArray(raw) ? raw[0] : raw;
+                        if (id && typeof id === "object") id = id.idchamcongct || id.id;
+                        if (id != null && id !== "") source.idchamcongct = id;
+                        resolve(res);
+                    });
+                    return;
+                }
+                NUT.ds.update({
+                    url: self.url + "data/chamcong_ct",
+                    where: ["idchamcongct", "=", source.idchamcongct],
+                    data: { daucuoi: 1, soluong: source.z }
+                }, function (res) {
+                    if (!res || !res.success) return reject(new Error(res && res.result || "Không cập nhật được tồn cuối."));
+                    resolve(res);
+                });
+            });
+        }
+
+        function saveChanges() {
+            if (editor.saving) return;
+            var badInput = null;
+            Array.prototype.some.call(
+                win.document.querySelectorAll("input[data-daily-source]"),
+                function (input) {
+                    var item = sourceForKey(input.getAttribute("data-daily-source"));
+                    var sold = Number(input.value);
+                    var z = item
+                        ? Number(item.source.x || 0) + Number(item.source.y || 0) - sold
+                        : -1;
+                    if (!item || !Number.isInteger(sold) || sold < 0 || z < 0) {
+                        badInput = item && z < 0
+                            ? "Có sản lượng làm tồn cuối âm."
+                            : "Sản lượng phải là số nguyên không âm.";
+                        return true;
+                    }
+                    return false;
+                }
+            );
+            if (badInput) {
+                setEditMessage(badInput, true);
+                return;
+            }
+            var changes = changedSources();
+            var invalid = changes.filter(function (item) {
+                var source = item.source;
+                return !Number.isInteger(Number(source.sold)) ||
+                    Number(source.sold) < 0 ||
+                    Number(source.z) < 0;
+            });
+            if (invalid.length) {
+                setEditMessage("Có sản lượng làm tồn cuối âm hoặc không hợp lệ.", true);
+                return;
+            }
+            if (!changes.length) {
+                editor.active = false;
+                draw();
+                return;
+            }
+
+            editor.saving = true;
+            setEditorButtons();
+            Promise.all(changes.map(updateDetail)).then(function () {
+                changes.forEach(function (item) {
+                    item.source.baseSold = item.source.sold;
+                    item.source.baseZ = item.source.z;
+                    item.source.hasZ = true;
+                });
+                self.removeDraft(draftKey);
+                editor.draftNotice = false;
+                editor.active = false;
+                editor.saving = false;
+                draw();
+                NUT.notify("Đã lưu sản lượng và tồn cuối.", "lime");
+            }).catch(function (error) {
+                editor.saving = false;
+                saveDraft();
+                setEditorButtons();
+                setEditMessage(error.message, true);
+                NUT.notify(error.message, "red");
+            });
+        }
+
         var draw = function () {
             var doc = win.document;
+            ensureEditorControls(doc);
+            setEditorButtons();
+            if (editor.draftNotice && !editor.active) {
+                setEditMessage("Có bản nháp chưa lưu trong trình duyệt.", false);
+            }
 
             var need = [
                 "tblReport",
@@ -779,6 +1365,7 @@ var DailySanLuongReport = {
                     g = groups[key] = {
                         info: rec,
                         days: [],
+                        sources: [],
                         cases: zeros(NP),
                         weekly: weeks.map(function () { return zeros(NP); })
                     };
@@ -794,6 +1381,7 @@ var DailySanLuongReport = {
                     arr = g.days[day] = zeros(NP);
                 }
 
+                var sourceDay = g.sources[day] || (g.sources[day] = {});
                 for (var j = 0; j < NP; j++) {
                     arr[j] += Math.max(
                         0,
@@ -803,6 +1391,14 @@ var DailySanLuongReport = {
                     // Reuse exact-code conversions from sanpham.ket; never divide a merged column again.
                     g.weekly[weekByDay[day]][j] += num((rec.soldCases || {})[P[j].key]);
                 }
+
+                Object.keys(rec._dailySales || {}).forEach(function (code) {
+                    var source = rec._dailySales[code];
+                    var product = self.productKey(code);
+                    if (!product) return;
+                    var list = sourceDay[product] || (sourceDay[product] = []);
+                    list.push({ rec: rec, source: source });
+                });
             });
 
             var keys = Object.keys(groups).sort(function (a, b) {
@@ -991,6 +1587,11 @@ var DailySanLuongReport = {
             );
             weeks.forEach(function () {
                 for (var j = 0; j < NP + 1; j++) widths.push(self.widthSum);
+            });
+            var savedWidths = readColumnWidths();
+            widths = widths.map(function (width, index) {
+                var saved = Number(savedWidths[index]);
+                return Number.isFinite(saved) && saved >= 42 ? saved : width;
             });
 
             var oldCg = table.querySelector("colgroup");
@@ -1187,17 +1788,25 @@ var DailySanLuongReport = {
 
             head.appendChild(tr1);
             head.appendChild(tr2);
+            attachColumnResize(table, widths);
             body.innerHTML = "";
 
             var addDayCells = function (r, addCell) {
                 for (var d = 1; d <= soNgay; d++) {
                     var arr = r.g.days[d];
+                    var sourceDay = r.g.sources[d] || {};
                     var cls = d % 2 === 0 ? "alt" : "";
 
                     for (var j = 0; j < NP; j++) {
+                        var sources = sourceDay[P[j].key] || [];
                         addCell(
                             arr && arr[j] ? r2(arr[j]) : "",
-                            cls
+                            cls,
+                            {
+                                sources: sources,
+                                day: d,
+                                product: P[j].key
+                            }
                         );
                     }
                 }
@@ -1260,7 +1869,7 @@ var DailySanLuongReport = {
                 var rec = r.rec;
                 var row = doc.createElement("tr");
 
-                function addCell(value, cls) {
+                function addCell(value, cls, meta) {
                     var td = doc.createElement("td");
 
                     td.textContent =
@@ -1269,6 +1878,35 @@ var DailySanLuongReport = {
                             : String(value);
 
                     if (cls) td.className = cls;
+
+                    if (meta && meta.sources && meta.sources.length) {
+                        var sourceKeys = meta.sources.map(function (item) {
+                            return item.source.key;
+                        });
+                        td.setAttribute("data-daily-sources", JSON.stringify(sourceKeys));
+                        td.setAttribute("data-daily-day", meta.day);
+                        td.setAttribute("data-daily-product", meta.product);
+                        td.setAttribute("data-export-value", value || "");
+
+                        if (editor.active) {
+                            td.classList.add("daily-editable");
+                            if (meta.sources.length === 1) {
+                                var input = doc.createElement("input");
+                                input.type = "number";
+                                input.min = "0";
+                                input.step = "1";
+                                input.value = meta.sources[0].source.sold;
+                                input.setAttribute("data-daily-source", meta.sources[0].source.key);
+                                input.style.cssText = "width:100%;box-sizing:border-box;text-align:right";
+                                td.textContent = "";
+                                td.appendChild(input);
+                            } else {
+                                td.setAttribute("data-daily-detail", JSON.stringify(sourceKeys));
+                                td.title = "Bấm để sửa từng bản ghi nguồn";
+                                td.textContent = (value || "") + " ✎";
+                            }
+                        }
+                    }
 
                     row.appendChild(td);
                 }
@@ -1378,6 +2016,8 @@ var DailySanLuongReport = {
             addWeeklyCells(weeklyTotals, addTotal);
 
             body.appendChild(totalRow);
+            bindEditorCells();
+            setEditorButtons();
         };
 
         var tries = 0;
