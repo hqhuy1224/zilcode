@@ -207,7 +207,253 @@ var DailyChamCongReport = {
         }
 
         win.onload = function () {
+            var editor = {
+                active: false,
+                saving: false,
+                records: data,
+                cells: []
+            };
+
+            data.forEach(function (rec) {
+                rec._baseCong = Number(rec.cong) || 0;
+                rec._editCong = rec._baseCong;
+                rec._editDirty = false;
+            });
+
+            function docById(id) {
+                return win.document.getElementById(id);
+            }
+
+            function isLeave(rec) {
+                var code = String(rec.chamcong == null ? "" : rec.chamcong).trim().toUpperCase();
+                return self.lookupCol[code] != null;
+            }
+
+            function changedRecords() {
+                return data.filter(function (rec) {
+                    return !isLeave(rec) && rec._editDirty;
+                });
+            }
+
+            function setEditMessage(text, bad) {
+                var box = docById("dailyEditMessage");
+                if (!box) return;
+                box.textContent = text || "";
+                box.style.color = bad ? "#b91c1c" : "#166534";
+                box.hidden = !text;
+            }
+
+            function setEditorButtons() {
+                var edit = docById("dailyEdit");
+                var save = docById("dailySave");
+                var cancel = docById("dailyCancel");
+                if (!edit || !save || !cancel) return;
+                edit.hidden = editor.active;
+                save.hidden = !editor.active;
+                cancel.hidden = !editor.active;
+                save.disabled = editor.saving;
+                cancel.disabled = editor.saving;
+            }
+
+            function validCong(value) {
+                return value === null || value === 0 || value === 0.5 || value === 1;
+            }
+
+            function parseCongInput(input) {
+                var text = String(input.value == null ? "" : input.value).trim();
+                if (!text) return null;
+                var value = Number(text);
+                return isFinite(value) ? value : NaN;
+            }
+
+            function openCongEditor(records) {
+                if (!editor.active || !records.length) return;
+                var editable = records.filter(function (rec) { return !isLeave(rec); });
+                if (!editable.length) {
+                    setEditMessage("Ngày này là mã nghỉ, không chỉnh công tại đây.", true);
+                    return;
+                }
+
+                var old = docById("dailyCongEditor");
+                if (old) old.remove();
+
+                var overlay = win.document.createElement("div");
+                overlay.id = "dailyCongEditor";
+                overlay.style.cssText = "position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:16px";
+
+                var box = win.document.createElement("div");
+                box.style.cssText = "width:min(620px,100%);max-height:90vh;overflow:auto;background:#fff;border:1px solid #999;padding:14px;box-shadow:0 6px 24px rgba(0,0,0,.25)";
+                box.innerHTML = "<h3 style='margin:0 0 10px'>Chỉnh công</h3>" +
+                    "<p style='margin:0 0 10px;color:#555'>Giá trị hợp lệ: 0, 0.5 hoặc 1 công.</p>" +
+                    "<table style='width:100%;border-collapse:collapse'>" +
+                    "<thead><tr><th style='text-align:left'>Ngày / lần</th><th>Giờ vào</th><th>Giờ về</th><th>Công</th></tr></thead>" +
+                    "<tbody></tbody></table>" +
+                    "<div class='daily-detail-error' style='color:#b91c1c;min-height:20px;margin-top:8px'></div>" +
+                    "<div style='display:flex;justify-content:flex-end;gap:8px;margin-top:10px'>" +
+                    "<button type='button' data-action='cancel'>Hủy</button>" +
+                    "<button type='button' data-action='ok'>Áp dụng</button></div>";
+                overlay.appendChild(box);
+                win.document.body.appendChild(overlay);
+
+                var tbody = box.querySelector("tbody");
+                editable.forEach(function (rec) {
+                    var tr = win.document.createElement("tr");
+                    tr.innerHTML = "<td>" + rec.ngay + " / " + (rec.lan || "") + "</td>" +
+                        "<td>" + (rec.thoigianden || "") + "</td>" +
+                        "<td>" + (rec.thoigianve || "") + "</td>" +
+                        "<td><input type='number' min='0' max='1' step='0.5' value='" +
+                        String(rec._editCong) + "' style='width:80px;box-sizing:border-box'></td>";
+                    tbody.appendChild(tr);
+                    tr.querySelector("input").addEventListener("input", function (event) {
+                        var value = parseCongInput(event.target);
+                        event.target.style.borderColor = validCong(value) ? "" : "#dc2626";
+                    });
+                });
+
+                box.querySelector("[data-action=cancel]").onclick = function () {
+                    overlay.remove();
+                };
+                box.querySelector("[data-action=ok]").onclick = function () {
+                    var values = [];
+                    var invalid = false;
+                    Array.prototype.forEach.call(tbody.querySelectorAll("input"), function (input, index) {
+                        var value = parseCongInput(input);
+                        if (!validCong(value)) {
+                            invalid = true;
+                            input.style.borderColor = "#dc2626";
+                            return;
+                        }
+                        values.push({ rec: editable[index], value: value });
+                    });
+                    if (invalid) {
+                        box.querySelector(".daily-detail-error").textContent = "Công phải là 0, 0.5 hoặc 1.";
+                        return;
+                    }
+                    values.forEach(function (item) {
+                        item.rec._editCong = item.value;
+                        item.rec._editDirty = true;
+                        item.rec.cong = item.value == null ? 0 : item.value;
+                    });
+                    overlay.remove();
+                    setEditMessage("", false);
+                    draw();
+                };
+            }
+
+            function bindEditorCells() {
+                if (!editor.active) return;
+                editor.cells.forEach(function (item) {
+                    item.cell.style.cursor = "pointer";
+                    item.cell.title = "Bấm để chỉnh công";
+                    item.cell.onclick = function () {
+                        openCongEditor(item.records);
+                    };
+                });
+            }
+
+            function ensureEditorControls(doc) {
+                var toolbar = doc.querySelector(".toolbar");
+                if (!toolbar || doc.getElementById("dailyEdit")) return;
+                toolbar.insertAdjacentHTML("beforeend",
+                    "<button id='dailyEdit' type='button' class='export-button'>Chỉnh sửa</button>" +
+                    "<button id='dailySave' type='button' class='export-button' hidden>Lưu</button>" +
+                    "<button id='dailyCancel' type='button' class='export-button' hidden>Hủy</button>" +
+                    "<span id='dailyEditMessage' hidden style='margin-left:8px;font-size:12px'></span>");
+                doc.getElementById("dailyEdit").onclick = function () {
+                    editor.active = true;
+                    setEditMessage("", false);
+                    draw();
+                };
+                doc.getElementById("dailyCancel").onclick = function () {
+                    data.forEach(function (rec) {
+                        rec._editCong = rec._baseCong;
+                        rec.cong = rec._baseCong;
+                        rec._editDirty = false;
+                    });
+                    editor.active = false;
+                    setEditMessage("", false);
+                    draw();
+                };
+                doc.getElementById("dailySave").onclick = saveChanges;
+            }
+
+            function updateCong(rec) {
+                return new Promise(function (resolve, reject) {
+                    if (rec.idchamcong === null || rec.idchamcong === undefined || rec.idchamcong === "") {
+                        reject(new Error("Bản ghi chấm công không có id, không thể lưu công điều chỉnh."));
+                        return;
+                    }
+                    NUT.ds.update({
+                        url: DailyChamCongReport.url + "data/chamcong",
+                        where: ["idchamcong", "=", rec.idchamcong],
+                        data: { cong_dieuchinh: rec._editCong == null ? null : rec._editCong }
+                    }, function (res) {
+                        if (!res || !res.success) {
+                            reject(new Error(res && res.result || "Không cập nhật được công điều chỉnh."));
+                            return;
+                        }
+                        resolve(res);
+                    });
+                });
+            }
+
+            function readEffectiveCong(rec) {
+                return new Promise(function (resolve, reject) {
+                    NUT.ds.select({
+                        url: DailyChamCongReport.url + "data/chamcong_v",
+                        select: "cong",
+                        where: ["idchamcong", "=", rec.idchamcong],
+                        limit: 1
+                    }, function (res) {
+                        if (!res || !res.success || !res.result || !res.result.length) {
+                            reject(new Error("Không đọc lại được công sau khi cập nhật."));
+                            return;
+                        }
+                        resolve(Number(res.result[0].cong) || 0);
+                    });
+                });
+            }
+
+            function saveChanges() {
+                if (editor.saving) return;
+                var changes = changedRecords();
+                if (!changes.length) {
+                    editor.active = false;
+                    setEditMessage("", false);
+                    draw();
+                    return;
+                }
+
+                editor.saving = true;
+                setEditorButtons();
+                Promise.all(changes.map(function (rec) {
+                    return updateCong(rec).then(function () {
+                        return readEffectiveCong(rec).then(function (value) {
+                            rec._baseCong = value;
+                            rec._editCong = value;
+                            rec.cong = value;
+                            rec._editDirty = false;
+                        });
+                    });
+                })).then(function () {
+                    editor.active = false;
+                    editor.saving = false;
+                    setEditMessage("", false);
+                    draw();
+                    NUT.notify("Đã lưu công điều chỉnh.", "lime");
+                }).catch(function (error) {
+                    editor.saving = false;
+                    setEditorButtons();
+                    setEditMessage(error.message, true);
+                    NUT.notify(error.message, "red");
+                });
+            }
+
+            var draw = function () {
+                editor.cells = [];
             var doc = win.document;
+            ensureEditorControls(doc);
+            setEditorButtons();
             var table = doc.getElementById("tblReport");
             var head = doc.getElementById("tblHead");
             var body = doc.getElementById("tblData");
@@ -424,6 +670,14 @@ var DailyChamCongReport = {
                 for (var j = 0; j < sum.length; j++) {
                     grandTotal[j] += sum[j];
                 }
+                Object.keys(dayCells || {}).forEach(function (day) {
+                    if (dayCells[day]._dailyRecords.length) {
+                        editor.cells.push({
+                            cell: dayCells[day],
+                            records: dayCells[day]._dailyRecords
+                        });
+                    }
+                });
             }
 
             function createRow(rec) {
@@ -469,6 +723,7 @@ var DailyChamCongReport = {
                 // Ô từng ngày
                 for (var d = 1; d <= soNgay; d++) {
                     var td = addCell("", dayClass(d), "center");
+                    td._dailyRecords = [];
                     dayCells[d] = td;
                 }
 
@@ -505,6 +760,7 @@ var DailyChamCongReport = {
 
                 var day = Number(rec.ngay);
                 if (!day || day < 1 || day > soNgay) continue;
+                dayCells[day]._dailyRecords.push(rec);
 
                 // Công của lần chấm công này (đã bỏ trùng và giới hạn tối đa mỗi ngày)
                 var cong = congOf.get(rec) || 0;
@@ -571,6 +827,9 @@ var DailyChamCongReport = {
             addTotal(""); // ghi chú
 
             body.appendChild(totalRow);
+            bindEditorCells();
+            };
+            draw();
         };
     }
 };

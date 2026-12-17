@@ -27,7 +27,7 @@ var Hrmsbaocaolamviecnv = {
 			'.hbc-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}' +
 			'.hbc-card{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:4px;padding:10px 12px 12px;border:1px solid #fde2c4;background:#fff8f1;border-radius:12px;text-align:center}' +
 			'.hbc-card .l{display:flex;align-items:center;justify-content:center;min-height:32px;font-size:12px;line-height:1.3;color:#6b7280;font-weight:500;text-wrap:balance}' +
-			'.hbc-card .l i{font-style:normal;color:#d97706;margin-right:3px}' +
+			'.hbc-card .l i{font-style:normal;color:#d97706;margin-left:3px}' +
 			'.hbc-card .v{display:block;font-size:28px;font-weight:700;color:#8b1d1d;line-height:1.1;font-variant-numeric:tabular-nums}' +
 			'.hbc-card .s{display:block;font-size:13px;color:#6b7280;font-variant-numeric:tabular-nums;white-space:nowrap}' +
 			'.hbc-card .s b{color:#1f2937;font-weight:600}' +
@@ -42,7 +42,7 @@ var Hrmsbaocaolamviecnv = {
 			'.hbc-row.hd{border-top:0;background:#fafafa;font-size:12px;text-transform:uppercase;letter-spacing:.03em;color:#9ca3af;font-weight:600;padding:8px 16px;white-space:nowrap}' +
 			'.hbc-row .nm{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
 			'.hbc-row .nm .t{display:block;overflow:hidden;text-overflow:ellipsis}' +
-			'.hbc-row.td .nm .t:before{content:"★ ";color:#d97706}' +
+			'.hbc-row.td .nm .t:after{content:" ★";color:#d97706}' +
 			'.hbc-row .qc{display:inline-block;margin-top:1px;padding:0 6px;border-radius:8px;background:#f3f4f6;color:#6b7280;font-size:12px;font-weight:500;line-height:18px}' +
 			'.hbc-row .qc.no{background:#fee2e2;color:#dc2626}' +
 			'.hbc-row .n{text-align:center;font-variant-numeric:tabular-nums}' +
@@ -113,11 +113,7 @@ var Hrmsbaocaolamviecnv = {
 		var data = { cong: 0, goal: {}, tdLine: {}, focusGoal: {}, hasTarget: false, sold: {}, today: {}, names: {}, partners: {}, visits: 0, days: 0, hoten: "" };
 		var pending = 4, failed = false;
 		var fail = function (m) { if (failed) return; failed = true; NUT.notify(m || "Không đọc được dữ liệu báo cáo. Vui lòng thử lại.", "red"); };
-		var step = function () {
-			if (!failed && --pending === 0) me.applyChot(data, ky).then(function () {
-				if (!failed) { me.show(data, ky); if (done) done(); }
-			}).catch(function (e) { fail(e.message); });
-		};
+		var step = function () { if (!failed && --pending === 0) { me.show(data, ky); if (done) done(); } };
 
 		sel("ba_ungvien", { select: "manhanvien,hoten,status", where: [["manhanvien", "=", emp]] }, function (uv) {
 			var ds = uv || [];
@@ -210,18 +206,6 @@ var Hrmsbaocaolamviecnv = {
 	},
 
 	// Deduplicate attendance and cap each employee's daily work at one day.
-	applyChot: async function (data, ky) {
-		if (typeof ChotThangData === 'undefined') await import('./ChotThangData.js');
-		var emp = this.EMP(), finalData = await ChotThangData.monthly(this.url, ky.nam, ky.thang, emp);
-		if (!finalData) return;
-		data.cong = finalData.cong.get(emp.toUpperCase()) || 0;
-		data.sold = {}; data.today = {};
-		finalData.sales.forEach(function (r) {
-			var units = r.cases * finalData.ket[r.masanpham];
-			data.sold[r.masanpham] = (data.sold[r.masanpham] || 0) + units;
-			if (Number(r.ngaylamviec.slice(-2)) === Number(ky.ngay)) data.today[r.masanpham] = (data.today[r.masanpham] || 0) + units;
-		});
-	},
 	tinhCong: function (records) {
 		var seen = Object.create(null), byDay = Object.create(null);
 		records.forEach(function (r) {
@@ -277,7 +261,8 @@ var Hrmsbaocaolamviecnv = {
 		var qk = function (m, v) { var kt = (data.names[m] || {}).ket; return kt > 0 ? v / kt : v; };
 		var noKet = function (m) { return !((data.names[m] || {}).ket > 0); };
 		var unit = function (m) { var t = String(info(m).ten || m).toLowerCase(); return /\blon\b/.test(t) ? "lon" : /\bkeg\b/.test(t) ? "keg" : /\bchai\b/.test(t) ? "chai" : "đv"; };
-		var qcach = function (m) { return noKet(m) ? '<span class="qc no">Chưa có quy cách</span>' : '<span class="qc">' + fmt(data.names[m].ket) + ' ' + unit(m) + '/két</span>'; };
+		var pack = function (m) { return unit(m) === "lon" ? "thùng" : "két"; };
+		var qcach = function (m) { return noKet(m) ? '<span class="qc no">Chưa có quy cách</span>' : '<span class="qc">' + fmt(data.names[m].ket) + ' ' + unit(m) + '/' + pack(m) + '</span>'; };
 		var fk = function (v) { return (Math.round(n(v) * 10) / 10).toLocaleString("vi-VN", { maximumFractionDigits: 1 }); };
 		var fk1 = fk;
 		var kpi;
@@ -313,8 +298,8 @@ var Hrmsbaocaolamviecnv = {
 			'<div class="hbc-head"><div class="who"><span class="g"><small>Nhân viên</small><b title="' + esc(ky.emp) + '">' + esc(data.hoten || ky.emp) + '</b></span>' + (dts.length === 1 ? '<span class="g"><small>Đối tác</small><b>' + esc(pname(dts[0])) + '</b></span>' : '') + '</div>' +
 			'<div class="m">' + me.ICON.calendar + '<b>Tháng ' + ky.thang + '/' + ky.nam + '</b></div></div>' +
 			'<div class="hbc-cards">' +
-			card('Ngày công', fmt(data.cong), '', null) +
-			card('<i>★</i>Hoàn thành khoán trọng điểm', totTd == null ? '–' : totTd + '%', tgTd > 0 ? '<b>' + fk(lkTd) + '</b> / ' + fmt(tgTd) + ' két' : 'Chưa có khoán', totTd) +
+			card('Ngày công', fmt(data.cong) + '/26', '', null) +
+			card('Hoàn thành khoán trọng điểm<i>★</i>', totTd == null ? '–' : totTd + '%', tgTd > 0 ? '<b>' + fk(lkTd) + '</b> / ' + fmt(tgTd) + ' két' : 'Chưa có khoán', totTd) +
 			card('Hoàn thành khoán tổng', tot == null ? '–' : tot + '%', tg > 0 ? '<b>' + fk(lkAll) + '</b> / ' + fmt(tg) + ' két' : 'Chưa có khoán', tot) +
 			'</div>';
 
@@ -326,7 +311,7 @@ var Hrmsbaocaolamviecnv = {
 			var f = info(m), kt = (data.names[m] || {}).ket, has = kt > 0;
 			var raw = n(data.sold[m]), sk = has ? raw / kt : 0, k = n(data.goal[m]);
 			var pct = k > 0 && has ? Math.round(sk * 100 / k) : null, c = pct == null ? "" : lvl(pct);
-			var tip = m + ' · Đã bán ' + fmt(raw) + ' ' + unit(m) + (has ? ' = ' + fk(sk) + ' két (' + kt + ' ' + unit(m) + '/két)' : ' — chưa khai quy cách két');
+			var tip = m + ' · Đã bán ' + fmt(raw) + ' ' + unit(m) + (has ? ' = ' + fk(sk) + ' ' + pack(m) + ' (' + kt + ' ' + unit(m) + '/' + pack(m) + ')' : ' — chưa khai quy cách két');
 			html += '<div class="hbc-row' + (isTd(m) ? ' td' : '') + '" title="' + esc(tip) + '">' +
 				'<span class="nm qx"><span class="t">' + esc(f.ten) + '</span>' + qcach(m) + '</span>' +
 				'<span class="n">' + (has ? '<b>' + fk(sk) + '</b>' : '<span class="mu">–</span>') + '</span>' +
