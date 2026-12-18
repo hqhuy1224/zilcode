@@ -75,16 +75,25 @@ var MonthlyMS01Report = {
         }
     },
 
+    getAccess: function () {
+        var tag = String(n$.user.tag || "").trim();
+        return {
+            tag: tag,
+            isAdmin: tag.toLowerCase() === "admin"
+        };
+    },
+
     /* ================= HỘP THOẠI ================= */
 
     run: async function () {
         var self = MonthlyMS01Report, U = self.util, now = new Date();
-        var employeeTag = n$.user.tag;
+        var access = self.getAccess();
+        var employeeTag = access.isAdmin ? null : access.tag;
         self.url = NUT.services[self.serviceIndex].url;
 
         // danh sách khu vực (tài khoản có giới hạn khu vực thì chỉ thấy khu vực của mình)
         var regions = [];
-        if (!employeeTag) try {
+        if (employeeTag === null) try {
             var opt = { select: "makhuvuc,tenkhuvuc,stt", orderby: "stt", limit: 5000 };
            // if (n$.user.orgs) opt.where = [["makhuvuc", "in", n$.user.orgs]];
             regions = await self.sel("khuvuc", opt);
@@ -99,12 +108,12 @@ var MonthlyMS01Report = {
         NUT.w2popup.open({
             title: "📜 <i>Monthly MS01 - Báo cáo kết quả làm việc</i>",
             modal: true,
-            width: 520,
-            height: 600,
+            width: 440,
+            height: 480,
 
             body:
                 "<table style='margin:auto;width:100%'>" +
-                (employeeTag ? "" : "<tr><td colspan='4'><input id='chk_MS01Blank' type='checkbox' onchange='MonthlyMS01Report.toggleBlank(this.checked)'>" +
+                (employeeTag !== null ? "" : "<tr><td colspan='4'><input id='chk_MS01Blank' type='checkbox' onchange='MonthlyMS01Report.toggleBlank(this.checked)'>" +
                     "<label for='chk_MS01Blank'>In bảng trắng</label></td></tr>") +
                 "<tr>" +
                     "<td>Năm</td>" +
@@ -113,7 +122,7 @@ var MonthlyMS01Report = {
                     "<td><input id='num_Month' type='number' min='1' max='12' style='width:55px' value='" + (now.getMonth() + 1) + "'></td>" +
                 "</tr>" +
                 "<tr><td>Đối tác</td><td colspan='3'>" + self.madoitac + "</td></tr>" +
-                (employeeTag ? "" : "<tbody id='ms01_DataFields'>" +
+                (employeeTag !== null ? "" : "<tbody id='ms01_DataFields'>" +
                 "<tr>" +
                     "<td>Thị trường</td>" +
                     "<td colspan='3'><select id='cbo_KhuVuc' style='width:250px' onchange='MonthlyMS01Report.loadNhanVien(this.value)'>" + ttOptions + "</select></td>" +
@@ -149,7 +158,7 @@ var MonthlyMS01Report = {
     ],
 
     toggleBlank: function (checked) {
-        if (n$.user.tag) return;
+        if (MonthlyMS01Report.getAccess().isAdmin === false) return;
         document.getElementById("ms01_DataFields").hidden = checked;
         document.getElementById("ms01_BlankFields").hidden = !checked;
     },
@@ -167,7 +176,7 @@ var MonthlyMS01Report = {
     // Chọn khu vực → nạp danh sách nhân viên của khu vực đó (bỏ qua kết quả cũ nếu người dùng đổi khu vực nhanh)
     loadNhanVien: async function (makhuvuc) {
         var self = MonthlyMS01Report, U = self.util;
-        if (n$.user.tag) return;
+        if (!self.getAccess().isAdmin) return;
         var box = document.getElementById("cbo_NhanVien");
         if (!box) return;
 
@@ -254,8 +263,9 @@ var MonthlyMS01Report = {
             return;
         }
 
-        var employeeTag = n$.user.tag;
-        var blankBox = employeeTag ? null : document.getElementById("chk_MS01Blank");
+        var access = self.getAccess();
+        var employeeTag = access.isAdmin ? null : access.tag;
+        var blankBox = employeeTag !== null ? null : document.getElementById("chk_MS01Blank");
         if (blankBox && blankBox.checked) {
             var fields = {};
             self.blankFields.forEach(function (f) {
@@ -266,27 +276,27 @@ var MonthlyMS01Report = {
             return;
         }
 
-        var kvBox = employeeTag ? null : document.getElementById("cbo_KhuVuc");
+        var kvBox = employeeTag !== null ? null : document.getElementById("cbo_KhuVuc");
         var makhuvuc = kvBox ? kvBox.value : "";
-        if (!employeeTag && makhuvuc === "") {
+        if (employeeTag === null && makhuvuc === "") {
             NUT.notify("Chọn khu vực trước khi xuất báo cáo!", "yellow");
             return;
         }
-        var thiTruongText = !employeeTag && !makhuvuc && n$.user.kvhcnames
+        var thiTruongText = employeeTag === null && !makhuvuc && n$.user.kvhcnames
             ? n$.user.kvhcnames
             : (kvBox && makhuvuc && kvBox.selectedIndex >= 0 ? kvBox.options[kvBox.selectedIndex].text : "");
 
-        var manv = employeeTag || U.str((document.getElementById("cbo_NhanVien") || {}).value);
+        var manv = employeeTag !== null ? employeeTag : U.str((document.getElementById("cbo_NhanVien") || {}).value);
        // var dulieu = document.getElementById("chk_Edit").checked ? 1 : 0;
         var date = nam + "-" + U.pad2(thang) + "-15";
 
         var where = [["nam", "=", nam], ["thang", "=", thang], ["madoitac", "=", self.madoitac] /*, ["dulieu", "=", dulieu] */];
         if (makhuvuc) where.push(["makhuvuc", "=", makhuvuc]);
        // else if (n$.user.orgs) where.push(["makhuvuc", "in", n$.user.orgs]);
-        if (manv) where.push(["manhanvien", "=", manv]);
+        if (employeeTag !== null || manv) where.push(["manhanvien", "=", manv]);
 
         var nvWhere = [["nam", "=", nam], ["thang", "=", thang], ["madoitac", "=", self.madoitac]];
-        if (manv) nvWhere.push(["manhanvien", "=", manv]);
+        if (employeeTag !== null || manv) nvWhere.push(["manhanvien", "=", manv]);
 
         try {
             var got = await Promise.all([
@@ -309,7 +319,7 @@ var MonthlyMS01Report = {
             ]);
 
             var records = got[0], cvRows = got[1], heads = got[2], sanpham = got[3];
-            if (employeeTag) {
+            if (employeeTag !== null) {
                 records = records.filter(function (r) { return r.manhanvien === employeeTag; });
                 heads = heads.filter(function (r) { return r.manhanvien === employeeTag; });
             }

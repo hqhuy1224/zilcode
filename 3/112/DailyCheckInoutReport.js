@@ -3,6 +3,8 @@ var DailyCheckInoutReport = {
 
     run: function () {
         var now = new Date();
+        var userTag = String(n$.user.tag || "").trim();
+        var isAdmin = userTag.toLowerCase() === "admin";
         DailyCheckInoutReport.url = NUT.services[3].url;
 
         NUT.w2popup.open({
@@ -21,7 +23,7 @@ var DailyCheckInoutReport = {
                     "<td><input id='num_Month' type='number' min='1' max='12' " +
                     "style='width:55px' value='" + (now.getMonth() + 1) + "'></td>" +
                 "</tr>" +
-                (n$.user.tag ? "" :
+                (!isAdmin ? "" :
                 "<tr>" +
                     "<td>Khu vực</td>" +
                     "<td colspan='3'>" +
@@ -66,8 +68,10 @@ var DailyCheckInoutReport = {
             return;
         }
 
-        var employeeTag = n$.user.tag;
-        var cbo = employeeTag ? null : document.getElementById("cbo_ThiTruong");
+        var userTag = String(n$.user.tag || "").trim();
+        var isAdmin = userTag.toLowerCase() === "admin";
+        var employeeTag = isAdmin ? "" : userTag;
+        var cbo = isAdmin ? document.getElementById("cbo_ThiTruong") : null;
         var thiTruong = cbo ? cbo.value : "";
 
         // Tên hiển thị của thị trường đang chọn (dùng cho dòng "Khu vực" trên báo cáo)
@@ -79,7 +83,7 @@ var DailyCheckInoutReport = {
         // var dungDuLieuHieuChinh =
         //     document.getElementById("chk_Edit").checked;
         var cboViTri = document.getElementById("cbo_ViTri");
-        var viTri = !employeeTag && cboViTri ? cboViTri.value : "";
+        var viTri = isAdmin && cboViTri ? cboViTri.value : "";
 
         var where = [
             ["nam", "=", nam],
@@ -87,7 +91,7 @@ var DailyCheckInoutReport = {
             //["dulieu", "=", dungDuLieuHieuChinh ? 1 : 0],
         ];
 
-        if (employeeTag) where.push(["manhanvien", "=", employeeTag]);
+        if (!isAdmin) where.push(["manhanvien", "=", employeeTag]);
 
         if (viTri === "BA") {
             where.push(["vitrilv", "=", "BA"]);
@@ -106,7 +110,7 @@ var DailyCheckInoutReport = {
             //     return;
             // }
             if (!(res && res.success && res.result && res.result.some(function (rec) {
-                return !employeeTag || rec.manhanvien === employeeTag;
+                return isAdmin || rec.manhanvien === employeeTag;
             }))) {
 				NUT.notify("Không có dữ liệu báo cáo!", "yellow");
 				return;
@@ -117,7 +121,7 @@ var DailyCheckInoutReport = {
                 return;
             }
             var data = res.result;
-            if (employeeTag) data = data.filter(function (rec) { return rec.manhanvien === employeeTag; });
+            if (!isAdmin) data = data.filter(function (rec) { return rec.manhanvien === employeeTag; });
 
             // Lọc thị trường tại JavaScript
             if (thiTruong) {
