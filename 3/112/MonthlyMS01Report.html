@@ -57,6 +57,10 @@ table.rpt{width:1856px;border-collapse:collapse;table-layout:fixed;background:#f
 .rpt .doc-footer td{height:18px;border-top:1px solid #888;color:#000;font-size:12px;white-space:nowrap}
 @page{size:A4 landscape;margin:5mm}
 @media screen{table.rpt{zoom:var(--ms01-screen-zoom,1)}}
+@media screen and (max-width:760px){
+ .report-container{width:100%;overflow-x:auto;overflow-y:visible;-webkit-overflow-scrolling:touch}
+ table.rpt{width:1856px;max-width:none;zoom:1!important}
+}
 html.ms01-print-layout table.rpt{zoom:var(--ms01-print-zoom,.58);margin:0}
 html.ms01-print-layout .rpt tbody tr.d,html.ms01-print-layout .rpt tbody tr.d>td{height:var(--ms01-day-height,27px)}
 html.ms01-print-layout .rpt thead,html.ms01-print-layout .rpt tfoot{display:table-row-group}

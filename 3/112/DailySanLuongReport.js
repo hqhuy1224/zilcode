@@ -158,7 +158,6 @@ var DailySanLuongReport = {
                     (now.getMonth() + 1) + "'></td>" +
                 "</tr>" +
 
-                (n$.user.tag ? "" :
                 "<tr>" +
                     "<td>Khu vực</td>" +
                     "<td colspan='3'>" +
@@ -182,8 +181,7 @@ var DailySanLuongReport = {
                             "<option value='NVTT'>NVTT</option>" +
                         "</select>" +
                     "</td>" +
-                "</tr>"
-                ) +
+                "</tr>" +
                 "</table>",
 
             buttons:
@@ -431,8 +429,7 @@ var DailySanLuongReport = {
             return;
         }
 
-        var employeeTag = n$.user.tag;
-        var cbo = employeeTag ? null : document.getElementById("cbo_ThiTruong");
+        var cbo = document.getElementById("cbo_ThiTruong");
         var thiTruong = cbo ? String(cbo.value).trim() : "";
         var thiTruongText = "";
 
@@ -445,8 +442,7 @@ var DailySanLuongReport = {
             thiTruongText = cbo.options[cbo.selectedIndex].text;
         }
 
-        var vitrilv = employeeTag ? "" : document
-            .getElementById("cbo_ViTri").value;
+        var vitrilv = document.getElementById("cbo_ViTri").value;
 
         // var dulieu = document
         //     .getElementById("chk_Edit").checked ? 1 : 0;
@@ -509,8 +505,6 @@ var DailySanLuongReport = {
 
                 // Lọc thị trường trên dữ liệu trả về, giống DailyCheckInoutReport.
 
-                if (employeeTag) where.push(["manhanvien", "=", employeeTag]);
-
                 if (vitrilv == "BA") {
                     where.push(["vitrilv", "=", "BA"]);
                 } else if (vitrilv) {
@@ -532,7 +526,6 @@ var DailySanLuongReport = {
                     }
 
                     var data = res.result || [];
-                    if (employeeTag) data = data.filter(function (rec) { return rec.manhanvien === employeeTag; });
                     if ((res.result || []).length >= 20000) {
                         NUT.alert(
                             "Dữ liệu tháng chạm giới hạn 20000 dòng. " +
@@ -579,7 +572,6 @@ var DailySanLuongReport = {
             };
 
             var targetWhere = [["nam", "=", nam], ["thang", "=", thang], ["madoitac", "=", "HABECO"]];
-            if (employeeTag) targetWhere.push(["manhanvien", "=", employeeTag]);
 
             NUT.ds.select({
                 url: self.url + "data/chitieu",
@@ -600,9 +592,7 @@ var DailySanLuongReport = {
                 var idToNv = {};
                 var ids = [];
 
-                (res3.result || []).filter(function (h) {
-                    return !employeeTag || h.manhanvien === employeeTag;
-                }).forEach(function (h) {
+                (res3.result || []).forEach(function (h) {
                     idToNv[h.idchitieu] = h.manhanvien;
                     ids.push(h.idchitieu);
                 });

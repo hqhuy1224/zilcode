@@ -3,7 +3,8 @@ var MonthlyMS06Report = {
     domainThiTruong: 1201,
     partner: "HABECO",
     template: "MonthlyMS06Report.html",
-    chunkSize: 100,
+    chunkSize: 50,
+    pageSize: 5000,
     limit: 20000,
 
     key: function (value) {
@@ -36,22 +37,43 @@ var MonthlyMS06Report = {
         });
     },
 
-    select: function (table, where, orderby, fields) {
-        var service = NUT.services[this.serviceIndex], limit = this.limit;
+    select: function (table, where, orderby, fields, limit, offset, strictLimit) {
+        var service = NUT.services[this.serviceIndex], requestLimit = limit || this.limit;
+        if (strictLimit === undefined) strictLimit = true;
         return new Promise(function (resolve, reject) {
             if (!service || !service.url) return reject(new Error("Thiếu cấu hình dịch vụ dữ liệu số 3."));
             var timer = setTimeout(function () { reject(new Error(
                 "Quá thời gian đọc " + table + ".")); }, 60000);
             try {
-                var query = { url: service.url + "data/" + table, where: where, orderby: orderby, limit: limit };
+                var quoteIn = function (value) {
+                    if (!Array.isArray(value)) return value;
+                    return value.map(function (item) {
+                        return typeof item === "number" ? item : "'" + String(item).replace(/'/g, "''") + "'";
+                    });
+                };
+                var normalizeWhere = function (value) {
+                    if (!Array.isArray(value)) return value;
+                    if (Array.isArray(value[0])) return value.map(normalizeWhere);
+                    if (String(value[1]).toLowerCase() === "in") {
+                        return [value[0], value[1], quoteIn(value[2])];
+                    }
+                    return value;
+                };
+                var query = {
+                    url: service.url + "data/" + table,
+                    where: normalizeWhere(where),
+                    orderby: orderby,
+                    limit: requestLimit,
+                    offset: offset || 0
+                };
                 if (fields) query.select = fields;
                 NUT.ds.select(query, function (response) {
                     clearTimeout(timer);
                     if (!response || !response.success || !Array.isArray(response.result)) {
                         return reject(new Error("Không đọc được " + table + "."));
                     }
-                    if (response.result.length >= limit) {
-                        return reject(new Error(table + " chạm giới hạn " + limit + " dòng. Báo cáo dừng để tránh thiếu số liệu."));
+                    if (strictLimit && response.result.length >= requestLimit) {
+                        return reject(new Error(table + " chạm giới hạn " + requestLimit + " dòng. Báo cáo dừng để tránh thiếu số liệu."));
                     }
                     resolve(response.result);
                 });
@@ -62,12 +84,22 @@ var MonthlyMS06Report = {
         });
     },
 
-    selectIn: async function (table, field, values, where, orderby) {
+    selectPaged: async function (table, where, orderby, fields) {
+        var result = [], offset = 0, pageSize = this.pageSize, page;
+        do {
+            page = await this.select(table, where, orderby, fields, pageSize, offset, false);
+            result = result.concat(page);
+            offset += page.length;
+        } while (page.length === pageSize);
+        return result;
+    },
+
+    selectIn: async function (table, field, values, where, orderby, fields) {
         var ids = Array.from(new Set(values.filter(function (v) { return v != null && String(v).trim() !== ""; }).map(String)));
         var result = [];
         for (var offset = 0; offset < ids.length; offset += this.chunkSize) {
-            var list = ids.slice(offset, offset + this.chunkSize).map(function (v) { return v.replace(/'/g, "''"); }).join("','");
-            var rows = await this.select(table, (where || []).concat([[field, "in", list]]), orderby);
+            var list = ids.slice(offset, offset + this.chunkSize);
+            var rows = await this.selectPaged(table, (where || []).concat([[field, "in", list]]), orderby, fields);
             result = result.concat(rows);
         }
         return result;
@@ -79,23 +111,29 @@ var MonthlyMS06Report = {
         var first = year + "-" + String(month).padStart(2, "0") + "-01";
         var last = first.slice(0, -2) + new Date(year, month, 0).getDate();
         var initial = await Promise.all([
-            this.select("chamcong", period.concat(partner, [["dulieu", "=", 0]]), "idchamcong"),
+            this.selectPaged("chamcong", period.concat(partner), "idchamcong",
+                "idchamcong,manhanvien,madiemban,makhuvuc,nam,thang,ngay,chamcong,thoigianden,thoigianve"),
             this.select("ba_hopdong", [["ngaybatdau", "<=", last],
                 ["or", ["ngayketthuc", "is", null], ["ngayketthuc", ">=", first]]]),
-            this.select("chitieu", period.concat(partner)),
+            this.selectPaged("chitieu", period.concat(partner), null,
+                "idchitieu,manhanvien,nam,thang,madoitac"),
             this.select("bangluong"), this.select("ngayle", null, null,
                 "idngayle,tenngayle,loaingay,tungay,denngay,hesoluong"), this.select("khuvuc"),
             this.select("vitrilv"), this.select("loaiphucap"), this.select("diemban"),
-            this.select("chucvuhabeco", [["machucvu", "in", "TF','TL"]])
+            this.select("chucvuhabeco", [["machucvu", "in", "TF','TL"]]),
+            this.selectPaged("diluong", null, "manhanvien,nam,thang,lan")
         ]);
         var active = await this.selectIn("ba_ungvien", "mauv", initial[1].map(function (h) { return h.manhanvien; }));
-        var employees = initial[0].concat(initial[2], active).map(function (r) { return r.manhanvien; });
+        var employees = initial[0].concat(initial[2], active, initial[10]).map(function (r) { return r.manhanvien; });
         // HABECO determines the cohort. For each employee, read the same monthly
         // attendance and targets as the payslip, whose queries have no partner filter.
         var headers = await Promise.all([
-            this.selectIn("chamcong", "manhanvien", employees, period.concat([["dulieu", "=", 0]]), "idchamcong"),
-            this.selectIn("chitieu", "manhanvien", employees, period),
-            this.selectIn("chamcong_v", "manhanvien", employees, period.concat([["dulieu", "=", 0]]), "idchamcong")
+            this.selectIn("chamcong", "manhanvien", employees, period, "idchamcong",
+                "idchamcong,manhanvien,madiemban,makhuvuc,nam,thang,ngay,chamcong,thoigianden,thoigianve"),
+            this.selectIn("chitieu", "manhanvien", employees, period, null,
+                "idchitieu,manhanvien,nam,thang,madoitac"),
+            this.selectIn("chamcong_v", "manhanvien", employees, period, "idchamcong",
+                "idchamcong,manhanvien,nam,thang,ngay,chamcong,cong,madiemban,tenthitruong,vung")
         ]);
         // Read SQL-computed work credit for the same employee-month as the payslip.
         // Keep raw attendance for sales detail IDs; the view also supplies market labels.
@@ -112,9 +150,11 @@ var MonthlyMS06Report = {
             this.selectIn("ba_ungvien", "manhanvien", employees),
             // Phiếu lương cá nhân chọn kỳ đi lương gần nhất, không chỉ đúng
             // tháng đang xem. Nạp toàn bộ các kỳ để MS06 áp dụng cùng quy tắc.
-            this.selectIn("diluong", "manhanvien", employees),
-            this.selectIn("chitieu_ct", "idchitieu", initial[2].map(function (r) { return r.idchitieu; })),
-            this.selectIn("chamcong_ct", "idchamcong", initial[0].map(function (r) { return r.idchamcong; }), [], "idchamcongct"),
+            Promise.resolve(initial[10]),
+            this.selectIn("chitieu_ct", "idchitieu", initial[2].map(function (r) { return r.idchitieu; }), [], null,
+                "idchitieu,masanpham,soluong,trongdiem"),
+            this.selectIn("chamcong_ct", "idchamcong", initial[0].map(function (r) { return r.idchamcong; }), [], "idchamcongct",
+                "idchamcong,masanpham,daucuoi,soluong"),
             this.selectIn("mucluong", "idbangluong", initial[3].map(function (r) { return r.idbangluong; })),
             this.selectIn("phucap", "idbangluong", initial[3].map(function (r) { return r.idbangluong; }))
         ]);
@@ -289,11 +329,12 @@ var MonthlyMS06Report = {
                     }
                     if (Object.keys(pay.chuaAD).length) {
                         var source = row.salarySource;
-                        throw new Error("Cần đối soát bảng lương " + source.idbangluong +
+                        row.warnings.push("Cần đối soát bảng lương " + source.idbangluong +
                             ", mức lương " + (source.idmucluong ?? source.mavitrilv) + ". " +
                             Object.entries(pay.chuaAD).map(function (entry) {
                                 return entry[0] + " " + entry[1];
                             }).join(", "));
+                        row.pending = true;
                     }
                     row.payroll = pay;
                     row.gross = sum(pay.thu.map(function (item) { return { amount: pay.gt[item[0]] }; }), "amount");
@@ -436,7 +477,12 @@ var MonthlyMS06Report = {
             tinhCT1: function (bt, V) {
                 var me = engine, ten = {}, sai = false;
                 Object.keys(me.BIEN_KPI).forEach(function (t) { ten[me.BIEN_KPI[t]] = t; });
-                bt = String(bt == null ? "" : bt).trim().replace(/^=/, "").replace(/;\s*$/, "").replace(/(\d),(\d+)(?=\s*%)/g, "$1.$2")   // 10,5% → 10.5%
+                bt = String(bt == null ? "" : bt).trim()
+                    .replace(/&amp;/gi, "&").replace(/&gt;/gi, ">").replace(/&lt;/gi, "<")
+                    .replace(/&ge;/gi, ">=").replace(/&le;/gi, "<=").replace(/&nbsp;/gi, " ")
+                    .replace(/[≥]/g, ">=").replace(/[≤]/g, "<=").replace(/[≠]/g, "!=")
+                    .replace(/％/g, "%").replace(/\u00a0/g, " ")
+                    .replace(/^=/, "").replace(/;\s*$/, "").replace(/(\d),(\d+)(?=\s*%)/g, "$1.$2")   // 10,5% → 10.5%
                     .replace(/;/g, ",").replace(/\bMath\./gi, "");
                 if (!bt) return null;
                 // "tên(giá)": chỉ lấy giá trong ngoặc
@@ -586,7 +632,7 @@ var MonthlyMS06Report = {
                 var canh = [];
 
                 // Đọc công từ view và đối chiếu với các lượt chấm gốc cùng kỳ.
-                var whereCC = [["manhanvien", "=", ma], ["nam", "=", nam], ["thang", "=", thang], ["dulieu", "=", 0]];
+                var whereCC = [["manhanvien", "=", ma], ["nam", "=", nam], ["thang", "=", thang]];
                 var r = await Promise.all([
                     selection || me.timMucLuong(ma, nam, thang),
                     sel("chamcong_v", { where: whereCC }),
@@ -710,7 +756,7 @@ var MonthlyMS06Report = {
                     sel("loaiphucap", { limit: 1000 }),
                     sel("vitrilv", { select: "mavitrilv,tenvitrilv", where: ["mavitrilv", "=", vitri] }),
                     sel("chitieu", { select: "idchitieu", limit: 1000, where: [["manhanvien", "in", dsNV], ["nam", "=", nam], ["thang", "=", thang]] }),
-                    sel("chamcong", { select: "idchamcong,manhanvien,madiemban,nam,thang,ngay", limit: 5000, where: [["manhanvien", "in", dsNV], ["nam", "=", nam], ["thang", "=", thang], ["dulieu", "=", 0]] })
+                    sel("chamcong", { select: "idchamcong,manhanvien,madiemban,nam,thang,ngay", limit: 5000, where: [["manhanvien", "in", dsNV], ["nam", "=", nam], ["thang", "=", thang]] })
                 ]);
                 if (r2.some(function (x) { return x === null; })) throw new Error("Không đọc được phụ cấp/sản lượng.");
                 var idCT = r2[3].map(function (x) { return x.idchitieu; }), idCC = r2[4].map(function (x) { return x.idchamcong; });

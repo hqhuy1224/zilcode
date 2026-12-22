@@ -1,5 +1,4 @@
-// HrmsCheckInOut - chấm công Check IN/OUT (giờ vào/ra, không theo ca). Check IN nhập Tồn đầu; Chỉnh sửa nhập thêm NPP; Check OUT nhập Tồn cuối.
-// Sản lượng ghi ở chamcong_ct (mỗi sản phẩm × đầu/nhập/cuối một dòng); danh mục sản phẩm đọc từ bảng sanpham theo đối tác.
+// Chấm công Check IN/OUT kèm sản lượng (chamcong + chamcong_ct)
 var HrmsCheckInOut = (function () {
     'use strict';
 
@@ -36,12 +35,35 @@ var HrmsCheckInOut = (function () {
     function today() { var d = new Date(); return { nam: d.getFullYear(), thang: d.getMonth() + 1, ngay: d.getDate() }; }
     function dayKey(d) { return [d.nam, d.thang, d.ngay].join('-'); }
     function dateText(d) { return [d.ngay, d.thang, d.nam].join('/'); }
+    function toDate(v) {
+        if (!v) return null;
+        var s = String(v), d = v instanceof Date ? v : new Date(/[zZ]$|[+-]\d\d:\d\d$/.test(s) ? s : s + 'Z');
+        return isNaN(d.getTime()) ? null : d;
+    }
     function clock(v) {
         if (!v) return 'Chưa ghi nhận';
-        var s = String(v), d = v instanceof Date ? v : new Date(/[zZ]$|[+-]\d\d:\d\d$/.test(s) ? s : s + 'Z');
-        return isNaN(d.getTime()) ? s : d.toLocaleTimeString('vi-VN');
+        var d = toDate(v);
+        return d ? d.toLocaleTimeString('vi-VN') : String(v);
     }
-    // ảnh lưu dạng mảng JSON, chuỗi một đường dẫn hoặc mảng đối tượng {url|path|...}; không giới hạn tiền tố đường dẫn
+    // Công mỗi lần: >= 240 phút = 1, >= 90 phút = 0.5; cả ngày tối đa 1 công
+    var CONG_FULL = 240 * 60, CONG_HALF = 90 * 60, CONG_MAX_DAY = 1;
+    function roundSeconds(r, out) {
+        var a = toDate(r.thoigianden), b = out || toDate(r.thoigianve);
+        if (!a || !b) return 0;
+        return Math.max(0, Math.floor(b.getTime() / 1000) - Math.floor(a.getTime() / 1000));
+    }
+    function congFor(sec) { return sec >= CONG_FULL ? 1 : sec >= CONG_HALF ? 0.5 : 0; }
+    function congText(v) { return String(Math.round(v * 2) / 2); }
+    // công đã ghi của các lần khác trong ngày (lần cũ chưa có số thì tính lại)
+    function congGiven(rows) {
+        return rows.slice().sort(function (x, y) {
+            return (toDate(x.thoigianden) - toDate(y.thoigianden)) || (Number(x.idchamcong) - Number(y.idchamcong));
+        }).reduce(function (given, r) {
+            var c = parseFloat(r.chamcong);
+            if (!isFinite(c)) c = Math.min(congFor(roundSeconds(r)), Math.max(0, CONG_MAX_DAY - given));
+            return given + c;
+        }, 0);
+    }
     function images(raw) {
         if (raw == null) return [];
         var a = raw;
@@ -143,7 +165,6 @@ var HrmsCheckInOut = (function () {
 
     // ---------- Sản lượng (chamcong_ct) ----------
     function detailUrl() { return state.url + 'data/' + api.config.detailTable; }
-    // gom dòng chi tiết theo idchamcong: { rows, items: { masanpham: { a, n, c } } }
     function indexSales(list) {
         var map = {}, fk = api.config.detailFk;
         list.forEach(function (x) {
@@ -156,7 +177,6 @@ var HrmsCheckInOut = (function () {
         });
         return map;
     }
-    // đối tác đi theo sản phẩm: danh mục là toàn bộ bảng sanpham, mỗi dòng có madoitac riêng
     async function loadProducts() {
         if (state.catalog) return;
         var rows = await select(api.config.productTable, { select: 'masanpham,tensanpham,trongdiem,madoitac,ket,thutu,hienthi' });
@@ -168,9 +188,8 @@ var HrmsCheckInOut = (function () {
             return { ma: x.masanpham, ten: x.tensanpham || x.masanpham, td: !!x.trongdiem, dt: x.madoitac || '', kt: Number(x.ket) || 0, an: hiddenFlag(x.hienthi) };
         });
     }
-    // hienthi = 0 → không cho chọn thêm; dữ liệu đã nhập trước đó vẫn hiện bình thường
+    // hienthi = 0: không cho chọn thêm, dữ liệu cũ vẫn hiện
     function hiddenFlag(v) { return v === false || v === 0 || v === '0' || v === 'false'; }
-    // danh mục sản phẩm + mã đã lưu nhưng không còn trong danh mục
     function productsFor(r, s) {
         var list = (state.catalog || []).slice();
         if (s) Object.keys(s.items).forEach(function (ma) {
@@ -195,7 +214,6 @@ var HrmsCheckInOut = (function () {
         var rows = await select(api.config.detailTable, { where: [[api.config.detailFk, '=', id]] });
         return indexSales(rows)[String(id)] || null;
     }
-    // đồng bộ chi tiết: sửa dòng đổi số, thêm dòng mới, xóa dòng bỏ trống/trùng
     async function saveSales(id, items) {
         var c = api.config, url = detailUrl(), cur = (await freshSales(id)) || { rows: [] }, want = {}, seen = {}, jobs = [], ins = [];
         items.forEach(function (it) {
@@ -215,7 +233,6 @@ var HrmsCheckInOut = (function () {
         if (ins.length) jobs.push(call('insert', { url: url, data: ins }));
         await Promise.all(jobs);
     }
-    // đối tác lấy theo phiếu chỉ tiêu tháng (chitieu có chi tiết chitieu_ct)
     var partnerCache = {};
     async function partnerFor(d) {
         var c = api.config, key = d.nam + '-' + d.thang;
@@ -230,7 +247,7 @@ var HrmsCheckInOut = (function () {
         var hit = lines.map(function (x) { return (state.catalog.filter(function (p) { return p.ma === x.masanpham; })[0] || {}).dt; }).filter(Boolean)[0] || '';
         partnerCache[key] = { v: hit }; return hit;
     }
-    // ---------- Tên điểm bán (chỉ hiện tên, không hiện mã) ----------
+    // ---------- Tên điểm bán ----------
     function pointName(code) {
         if (code == null || code === '') return '';
         return state.pointNames[code] || state.pointNames[String(code)] || String(code);
@@ -252,7 +269,7 @@ var HrmsCheckInOut = (function () {
     function openRound(rows) { return rows.filter(function (r) { return r.thoigianden && !r.thoigianve; })[0]; }
     function hasStock(r) { var s = sales(r); return !!r.thoigiansanluong || (!!s && s.rows.length > 0); }
     function photoState(r) { var i = images(r.hinhanh).length, o = images(r.hinhanh2).length; return { inN: i, outN: o, inOk: i > 0, outOk: !!r.thoigianve && o > 0 }; }
-    // ca qua đêm: chỉ lần Check IN của hôm qua chưa Check OUT mới còn hiện để Check OUT; các ca khác của ngày cũ biến mất sau 00:00
+    // ca chưa Check OUT của hôm qua giữ đến CARRY_UNTIL giờ sáng; ca khác của ngày cũ ẩn sau 00:00
     function dayBefore(d) { var x = new Date(d.nam, d.thang - 1, d.ngay - 1); return { nam: x.getFullYear(), thang: x.getMonth() + 1, ngay: x.getDate() }; }
     var CARRY_UNTIL = 3;
     function carryOpen() { return new Date().getHours() < CARRY_UNTIL; }
@@ -261,7 +278,7 @@ var HrmsCheckInOut = (function () {
         var t = today(), k = [r.nam, r.thang, r.ngay].join('-');
         return k === dayKey(t) || (k === dayKey(dayBefore(t)) && carryOver(r));
     }
-    // một ngày Check IN/OUT được nhiều lần: lần mới chỉ mở khi các lần trước đã Check OUT
+    // lần mới chỉ mở khi các lần trước đã Check OUT
     function nextRound(rows) {
         rows = rows.filter(function (r) { return !isLeave(r); });
         if (!rows.length) return 1;
@@ -269,7 +286,6 @@ var HrmsCheckInOut = (function () {
         var own = rows.filter(function (r) { return !r.carry; });
         return own.length ? Math.max.apply(null, own.map(function (r) { return Number(r.lan) || 0; })) + 1 : 1;
     }
-    // qua 00:00 là sang ngày mới: lần chấm công của ngày cũ không còn hiển thị, không chỉnh sửa được (trừ ca chưa Check OUT, giữ đến CARRY_UNTIL giờ sáng)
     function dayChanged() { return !!state.date && dayKey(today()) !== dayKey(state.date); }
     function carryExpired() { return !carryOpen() && state.rows.some(function (r) { return r.carry; }); }
     function staleDay() {
@@ -395,13 +411,11 @@ var HrmsCheckInOut = (function () {
         '.hcio-stbl tbody th b{display:block;font-weight:600;line-height:1.25}.hcio-stbl tbody th small{display:block;font-size:10.5px;font-weight:400;color:var(--mut)}',
         '.hcio-ro{display:block;padding:4px 6px;text-align:right;font-variant-numeric:tabular-nums;color:#475569;font-weight:600}',
         '.hcio-rmbtn{width:26px;height:26px;border:0;border-radius:50%;background:transparent;color:#94a3b8;font:700 12px system-ui;cursor:pointer}.hcio-rmbtn:hover{background:#fee2e2;color:#dc2626}',
-        '.hcio-pk{position:absolute;inset:0;z-index:6;background:var(--bg);padding:12px 14px;display:flex;flex-direction:column;gap:8px}.hcio-pk-h{flex:none;display:flex;justify-content:space-between;align-items:center}.hcio-pk-h b{font-size:15px}.hcio-pk input[type=text]{flex:none}',
-        '.hcio-pk-list{flex:1 1 auto;min-height:220px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px}',
-        '.hcio-pk-i{display:flex;align-items:center;gap:10px;margin:0;padding:8px 10px;border-bottom:1px solid #eef2f6;cursor:pointer}.hcio-pk-i:hover{background:var(--pri-l)}.hcio-pk-i[hidden]{display:none}.hcio-pk-i input{flex:none;width:18px;height:18px;accent-color:var(--pri)}.hcio-pk-i span{flex:1;min-width:0}.hcio-pk-i b{display:block;font-size:13px}.hcio-pk-i small{display:block;font-size:11px;color:var(--mut)}.hcio-pk-i em{font-style:normal;color:#d97706}',
-        '.hcio-pk-f{flex:none;display:flex;justify-content:space-between;align-items:center;gap:10px}.hcio-pk-f small{font-size:12px;color:var(--mut)}',
-        '.hcio-galg{flex:none;display:flex;flex-direction:column;gap:4px}.hcio-galg>small{font-size:12px;color:var(--mut);font-weight:600}',
-        '.hcio-gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px}',
-        '.hcio-gal button{position:relative;aspect-ratio:1;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#eef2f6;cursor:zoom-in}',
+        '.hcio-psel{display:block;width:100%;max-width:100%;box-sizing:border-box;height:32px;padding:2px 18px 2px 6px;text-overflow:ellipsis;border:1px solid var(--line);border-radius:7px;background:#fff;font:600 12px system-ui,sans-serif;color:var(--ink)}.hcio-psel:invalid{font-size:11px;font-weight:400;color:#b8bec7}.hcio-psel option{font-size:12px;font-weight:600;color:var(--ink)}.hcio-psel option[value=""]{color:#9ca3af;font-weight:400}.hcio-psel:focus{outline:0;border-color:var(--pri);box-shadow:0 0 0 2px rgba(21,122,92,.15)}',
+        '.hcio-gals{flex:none;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 16px}',
+        '.hcio-galg{flex:0 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px}.hcio-galg>small{font-size:12px;color:var(--mut);font-weight:600;white-space:nowrap}',
+        '.hcio-gal{display:flex;flex-wrap:wrap;gap:6px}',
+        '.hcio-gal button{position:relative;flex:none;width:84px;height:84px;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#eef2f6;cursor:zoom-in}',
         '.hcio-gal img{display:block;width:100%;height:100%;object-fit:cover}.hcio-gal button.bad img{display:none}.hcio-gal button.bad:after{content:"Lỗi ảnh";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:#94a3b8}',
         '.hcio-view{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.92);display:flex;flex-direction:column;font:14px system-ui,sans-serif;color:#fff}',
         '.hcio-view-bar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px calc(10px)}.hcio-view-bar span{display:flex;gap:6px}',
@@ -465,7 +479,7 @@ var HrmsCheckInOut = (function () {
         return '<div class="hcio-rcard is-' + st.key + '">' +
             '<div class="hcio-rtop"><div class="hcio-rtitle"><div><b>Lần ' + esc(r.lan) + (r.carry ? ' · ' + esc(r.ngay + '/' + r.thang) : '') + '</b><span class="hcio-pill is-' + st.key + '">' + esc(st.text) + '</span></div>' +
             '<small>Điểm bán: ' + esc(pointName(r.madiemban) || '—') + '</small></div>' +
-            action(' hcio-edit', 'openEdit', '✎ Chỉnh sửa') + '</div>' +
+            action(' hcio-edit', 'openEdit', '✎ Nhập thêm') + '</div>' +
             '<div class="hcio-rbtm"><span class="hcio-time">Vào <b>' + esc(clock(r.thoigianden)) + '</b></span>' +
             '<span class="hcio-time">Ra <b>' + (r.thoigianve ? esc(clock(r.thoigianve)) : '') + '</b></span>' +
             '<span class="hcio-hbtns">' + action(!ph.inOk || (r.thoigianve && !ph.outOk) ? ' hcio-warn' : ' hcio-secondary', 'repairIn', 'Bổ sung ảnh') +
@@ -731,20 +745,28 @@ var HrmsCheckInOut = (function () {
         });
         if (f.cols.c) cells += '<td class="hcio-sold" id="hcio-sold-' + k + '">—</td>';
         if (f.remove) cells += '<td><button type="button" class="hcio-rmbtn" aria-label="Bỏ ' + esc(p.ten) + '" title="Bỏ sản phẩm" onclick="HrmsCheckInOut.removeRow(' + p.k + ')">✕</button></td>';
-        return '<tr id="hcio-row-' + k + '"><th><b>' + esc(p.ten) + '</b></th>' + cells + '</tr>';
+        var name = p.pick ? '<select class="hcio-psel" required id="hcio-psel-' + p.k + '" aria-label="Chọn sản phẩm" onchange="HrmsCheckInOut.pickRow(' + p.k + ',this.value)">' + pickOpts(p, f) + '</select>' : '<b>' + esc(p.ten) + '</b>';
+        return '<tr id="hcio-row-' + k + '"><th>' + name + '</th>' + cells + '</tr>';
     }
-    // f.cols: { a, n, c } = 'e' nhập | 'r' chỉ xem | bỏ trống = ẩn; f.add / f.remove: cho thêm / bỏ dòng sản phẩm
+    function pickOpts(p, f) {
+        var used = {}; f.products.forEach(function (x) { if (x !== p && x.ma) used[x.ma] = 1; });
+        return '<option value="">Chọn sản phẩm</option>' + (f.catalog || []).map(function (c, i) {
+            if (c.an && c.ma !== p.ma) return '';
+            return '<option value="' + i + '"' + (c.ma === p.ma ? ' selected' : '') + (used[c.ma] ? ' disabled' : '') + '>' + esc((c.td ? '★ ' : '') + c.ten + (c.kt ? ' (' + c.kt + '/két)' : '') + (used[c.ma] ? ' – đã có' : '')) + '</option>';
+        }).join('');
+    }
+    // f.cols: { a, n, c } = 'e' nhập | 'r' chỉ xem | trống = ẩn
     function stockTable(f, o) {
         var cols = ['a', 'n', 'c'].filter(function (c) { return f.cols[c]; }), sold = !!f.cols.c, n = f.products.length;
         f.zeroCol = o.zero ? o.zero.col : null; f.endRequired = !!o.required;
         var head = '<th>Sản phẩm</th>' + cols.map(function (c) { return '<th>' + COL_LABEL[c] + (c === 'c' && o.required ? ' *' : '') + '</th>'; }).join('') + (sold ? '<th>Số bán</th>' : '') + (f.remove ? '<th></th>' : '');
         var colg = '<col>' + cols.map(function () { return '<col class="hcio-cn">'; }).join('') + (sold ? '<col class="hcio-cs">' : '') + (f.remove ? '<col class="hcio-cx">' : '');
         var foot = '<th>Tổng</th>' + cols.map(function (c) { return '<td id="hcio-t' + COL_NO[c] + '">0</td>'; }).join('') + (sold ? '<td id="hcio-t4" class="hcio-sold">0</td>' : '') + (f.remove ? '<td></td>' : '');
-        var minw = 130 + cols.length * 84 + (sold ? 60 : 0) + (f.remove ? 32 : 0);
+        var minw = (f.add ? 150 : 130) + cols.length * 84 + (sold ? 60 : 0) + (f.remove ? 32 : 0);
         return '<section class="hcio-stock" id="hcio-stock">' +
             '<div class="hcio-stock-h"><h3>' + esc(o.title) + '</h3>' +
-            (f.add ? '<button type="button" class="hcio-btn hcio-sm hcio-edit" onclick="HrmsCheckInOut.openPicker()">＋ Thêm sản phẩm</button>' : '') + '</div>' +
-            (f.add ? '<div id="hcio-empty" class="hcio-hint"' + (n ? ' hidden' : '') + '>Chưa có sản phẩm. Bấm “＋ Thêm sản phẩm” để chọn từ danh mục.</div>' : '') +
+            (f.add ? '<button type="button" class="hcio-btn hcio-sm hcio-edit" onclick="HrmsCheckInOut.addRow()">＋ Thêm sản phẩm</button>' : '') + '</div>' +
+            (f.add ? '<div id="hcio-empty" class="hcio-hint"' + (n ? ' hidden' : '') + '>Chưa có sản phẩm. Bấm “＋ Thêm sản phẩm” để thêm dòng, chọn sản phẩm và nhập số.</div>' : '') +
             '<div class="hcio-scroll" id="hcio-tblwrap"' + (n ? '' : ' hidden') + '><table class="hcio-stbl" style="min-width:' + minw + 'px"><colgroup>' + colg + '</colgroup>' +
             '<thead><tr>' + head + '</tr></thead><tbody id="hcio-tbody">' + f.products.map(function (p) { return stockRow(p, f); }).join('') + '</tbody>' +
             '<tfoot><tr>' + foot + '</tr></tfoot></table></div>' +
@@ -832,9 +854,13 @@ var HrmsCheckInOut = (function () {
         var n = Number(raw); if (n > 2147483647) fail(label + ': số quá lớn.');
         return n;
     }
-    // trả { items: [{ ma, a, n, c }] }; giá trị null = không lưu dòng đó
     function readStock() {
         var f = state.form, cols = f.cols, items = [], noStart = [], noEnd = [], neg = [];
+        var noPick = f.products.filter(function (p) { return !p.ma; });
+        if (noPick.length) {
+            var s0 = el('psel-' + noPick[0].k); if (s0) s0.focus();
+            fail('Có ' + noPick.length + ' dòng chưa chọn sản phẩm. Chọn sản phẩm hoặc bấm ✕ để bỏ dòng.');
+        }
         f.products.forEach(function (p) {
             var k = 'p' + p.k, it = { ma: p.ma, a: null, n: null, c: null };
             if (cols.a === 'e') { if (blank(k + '1')) noStart.push(p.ten); it.a = readNumber(k + '1', p.ten + ' – Tồn đầu'); } else it.a = p.a;
@@ -856,56 +882,33 @@ var HrmsCheckInOut = (function () {
         return { items: items };
     }
 
-    api.openPicker = function () {
-        var f = state.form; if (!f || !f.add || state.busy) return;
+    api.addRow = function () {
+        var f = state.form, body = el('tbody'); if (!f || !f.add || state.busy || !body) return;
         if (!(f.catalog || []).length) return notify('Chưa có danh mục sản phẩm. Liên hệ quản trị.', true);
+        var blank = f.products.filter(function (p) { return !p.ma; })[0];
+        if (blank) { var s0 = el('psel-' + blank.k); if (s0) s0.focus(); return notify('Chọn sản phẩm cho dòng trống trước khi thêm dòng mới.', true); }
         var have = {}; f.products.forEach(function (p) { have[p.ma] = 1; });
-        var list = f.catalog.filter(function (p) { return !have[p.ma] && !p.an; });
-        if (!list.length) return notify('Đã thêm hết sản phẩm trong danh mục.', true);
-        var roots = document.querySelectorAll('.hcio-fit'), root = roots[roots.length - 1]; if (!root || el('pk')) return;
-        state.pickList = list;
-        root.insertAdjacentHTML('beforeend', '<div class="hcio-pk" id="hcio-pk" role="dialog" aria-label="Chọn sản phẩm">' +
-            '<div class="hcio-pk-h"><b>Chọn sản phẩm</b><button type="button" class="hcio-close" aria-label="Đóng" title="Đóng" onclick="HrmsCheckInOut.closePicker()">✕</button></div>' +
-            '<input type="text" id="hcio-pk-q" autocomplete="off" placeholder="Tìm sản phẩm…" oninput="HrmsCheckInOut.filterPicker(this.value)">' +
-            '<div class="hcio-pk-list">' + list.map(function (p, i) {
-                return '<label class="hcio-pk-i" data-q="' + esc((p.ten + ' ' + p.ma + ' ' + (p.dt || '')).toLowerCase()) + '"><input type="checkbox" value="' + i + '" onchange="HrmsCheckInOut.pickCount()">' +
-                    '<span><b>' + esc(p.ten) + '</b>' + (p.kt ? '<small>' + p.kt + '/két</small>' : '') + '</span>' + (p.td ? '<em title="Sản phẩm trọng điểm">★</em>' : '') + '</label>';
-            }).join('') + '</div>' +
-            '<div class="hcio-pk-f"><small id="hcio-pk-n">Chưa chọn sản phẩm nào</small><button type="button" class="hcio-btn" id="hcio-pk-ok" disabled onclick="HrmsCheckInOut.pickAdd()">Thêm vào</button></div></div>');
-        var box = root.closest('.w2ui-message'), pop = document.getElementById('w2ui-popup');
-        if (box) box.style.height = Math.min(sizes().height, pop ? pop.offsetHeight - 56 : 9999) + 'px';
-        var q = el('pk-q'); if (q) q.focus();
+        if (!f.catalog.some(function (c) { return !have[c.ma] && !c.an; })) return notify('Đã thêm hết sản phẩm trong danh mục.', true);
+        var p = { k: ++f.kseq, ma: '', ten: 'Sản phẩm mới', pick: true, a: null, n: null, c: null };
+        f.products.push(p); body.insertAdjacentHTML('beforeend', stockRow(p, f));
+        var z = el('zero'); if (z && z.checked && f.zeroCol) { var e = el('p' + p.k + f.zeroCol); if (e) { e.dataset.keep = ''; e.value = '0'; e.disabled = true; } }
+        syncEmpty(); api.calc(); fitHeight();
+        var sel = el('psel-' + p.k); if (sel) { sel.focus(); if (sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' }); }
     };
-    api.closePicker = function () { var pk = el('pk'); if (pk && pk.parentNode) pk.parentNode.removeChild(pk); state.pickList = null; fitHeight(); };
-    api.filterPicker = function (q) {
-        q = String(q || '').toLowerCase().trim();
-        Array.prototype.forEach.call(document.querySelectorAll('#hcio-pk .hcio-pk-i'), function (l) { l.hidden = !!q && l.getAttribute('data-q').indexOf(q) < 0; });
-    };
-    api.pickCount = function () {
-        var n = document.querySelectorAll('#hcio-pk .hcio-pk-i input:checked').length, ok = el('pk-ok'), lab = el('pk-n');
-        if (lab) lab.textContent = n ? 'Đã chọn ' + n + ' sản phẩm' : 'Chưa chọn sản phẩm nào';
-        if (ok) { ok.disabled = !n; ok.textContent = n ? 'Thêm ' + n + ' sản phẩm' : 'Thêm vào'; }
-    };
-    api.pickAdd = function () {
-        var f = state.form, list = state.pickList, body = el('tbody'); if (!f || !list || !body) return;
-        var boxes = document.querySelectorAll('#hcio-pk .hcio-pk-i input:checked'), first = null, z = el('zero');
-        Array.prototype.forEach.call(boxes, function (b) {
-            var c = list[Number(b.value)]; if (!c) return;
-            var p = { k: ++f.kseq, ma: c.ma, ten: c.ten, a: null, n: null, c: null };
-            f.products.push(p); body.insertAdjacentHTML('beforeend', stockRow(p, f));
-            if (z && z.checked && f.zeroCol) { var e = el('p' + p.k + f.zeroCol); if (e) { e.dataset.keep = ''; e.value = '0'; e.disabled = true; } }
-            if (!first) first = el('p' + p.k + '1');
-        });
-        var pos = {}; (f.catalog || []).forEach(function (c, i) { pos[c.ma] = i; });
-        var at = function (p) { return pos[p.ma] == null ? 1e9 : pos[p.ma]; };
-        f.products.sort(function (a, b) { return at(a) - at(b) || a.k - b.k; });
-        f.products.forEach(function (p) { var row = el('row-p' + p.k); if (row) body.appendChild(row); });
-        api.closePicker(); syncEmpty(); api.calc(); fitHeight();
-        if (first) first.focus();
+    api.pickRow = function (k, v) {
+        var f = state.form; if (!f) return;
+        var p = f.products.filter(function (x) { return x.k === k; })[0]; if (!p) return;
+        var c = v === '' ? null : (f.catalog || [])[Number(v)];
+        p.ma = c ? c.ma : ''; p.ten = c ? c.ten : 'Sản phẩm mới';
+        f.products.forEach(function (x) { if (!x.pick) return; var s1 = el('psel-' + x.k); if (s1) s1.innerHTML = pickOpts(x, f); });
+        var row = el('row-p' + k);
+        if (row) Array.prototype.forEach.call(row.querySelectorAll('.hcio-num'), function (inp, i) { inp.setAttribute('aria-label', p.ten); });
+        var first = row && row.querySelector('.hcio-num:not([disabled])'); if (c && first) first.focus();
+        api.calc();
     };
 
     // ---------- Trường nhập của form ----------
-    // khu vực lấy theo hồ sơ nhân viên (không hiện, không cho chọn); chỉ chọn điểm bán thuộc khu vực đó
+    // khu vực theo hồ sơ nhân viên, chỉ chọn điểm bán
     function placeFields(region, pointValue) {
         if (!api.config.pointTable) {
             return { region: region, warn: '', html: '<div><label for="hcio-point">Điểm bán *</label><input id="hcio-point" type="text" maxlength="50" autocomplete="off" placeholder="Tên điểm bán" value="' + esc(pointValue || '') + '"></div>' };
@@ -954,7 +957,6 @@ var HrmsCheckInOut = (function () {
     }
 
     // ---------- Xem ảnh đã chụp ----------
-    // ảnh lưu dạng URL, "media/..." hoặc tên file; tự thử từng đường dẫn đến khi tải được
     function photoUrls(r, p) {
         p = String(p || '').replace(/\\/g, '/').trim();
         if (/^(https?:|data:|blob:)/i.test(p)) return [p];
@@ -991,7 +993,7 @@ var HrmsCheckInOut = (function () {
             return '<div class="hcio-galg"><small>' + esc(label) + ' · ' + (list.length ? list.length + ' ảnh' : allowed ? 'chưa có ảnh' : 'chưa Check OUT') + '</small>' +
                 (thumbs ? '<div class="hcio-gal">' + thumbs + '</div>' : '') + '</div>';
         };
-        return '<div class="hcio-sec">Ảnh đã chụp</div>' + group('in', 'Check IN', true) + group('out', 'Check OUT', !!r.thoigianve);
+        return '<div class="hcio-sec">Ảnh đã chụp</div><div class="hcio-gals">' + group('in', 'Check IN', true) + group('out', 'Check OUT', !!r.thoigianve) + '</div>';
     }
     api.viewPhoto = function (id, kind, i) {
         var r = state.lookup[String(id)]; if (!r) return;
@@ -1058,7 +1060,7 @@ var HrmsCheckInOut = (function () {
             var form = { type: 'inStock', id: String(id), point: r.madiemban, products: list, kseq: list.length, cols: { a: 'e' }, add: true, remove: true, catalog: productsFor(r, sales(r)) };
             openPanel({
                 title: 'Check IN' + (Number(r.lan) > 1 ? ' · Lần ' + r.lan : '') + ' · Tồn đầu', sub: 'Bước 2/2 · ' + pointName(r.madiemban) + ' · Vào ' + clock(r.thoigianden), submit: 'Lưu tồn đầu', form: form,
-                body: stockTable(form, { title: 'Tồn đầu', note: 'Bấm ＋ để chọn sản phẩm, Tồn đầu mặc định 0. Nhập NPP ở “Chỉnh sửa”, Tồn cuối khi Check OUT.' })
+                body: stockTable(form, { title: 'Tồn đầu', note: 'Bấm ＋ để chọn sản phẩm, Tồn đầu mặc định 0. Nhập NPP ở “Nhập thêm”, Tồn cuối khi Check OUT.' })
             });
             api.calc();
         } catch (e) { notify(e.message, true); }
@@ -1099,7 +1101,7 @@ var HrmsCheckInOut = (function () {
             var form = { type: 'edit', id: String(id), full: full, points: [], prefPoint: r.madiemban, point: r.madiemban, region: pf.region, products: list, kseq: list.length,
                 cols: full ? { a: 'e', n: 'e', c: 'e' } : { a: 'e', n: 'e' }, add: true, remove: true, catalog: productsFor(r, sales(r)) };
             openPanel({
-                title: 'Chỉnh sửa · Lần ' + r.lan, sub: pointName(r.madiemban) + ' · ' + clock(r.thoigianden) + ' → ' + (full ? clock(r.thoigianve) : 'đang trong ca'),
+                title: 'Nhập thêm · Lần ' + r.lan, sub: pointName(r.madiemban) + ' · ' + clock(r.thoigianden) + ' → ' + (full ? clock(r.thoigianve) : 'đang trong ca'),
                 submit: 'Lưu thay đổi', form: form,
                 body: pf.warn + '<div class="hcio-fields">' + pf.html + noteField(r) + '</div>' +
                     stockTable(form, full ? { title: 'Sản lượng ca', required: true } : { title: 'Tồn đầu · Nhập NPP', note: 'Tồn cuối nhập khi Check OUT.' })
@@ -1157,7 +1159,7 @@ var HrmsCheckInOut = (function () {
             ? '<table class="hcio-mini"><tr><th>Sản phẩm</th><th>Đầu</th><th>Nhập</th><th>Cuối</th><th>Bán</th></tr>' + body +
                 '<tr class="hcio-total"><th>Tổng</th><td>' + t.a + '</td><td>' + t.n + '</td><td>' + t.c + '</td><td>' + t.b + '</td></tr></table>'
             : '<div class="hcio-note">' + (done ? 'Đã chốt với tất cả số lượng = 0 (không tồn, không nhập, không bán).' : 'Chưa có số liệu sản lượng.') + '</div>';
-        openPanel({ title: 'Chi tiết · Lần ' + r.lan, body: html, form: { type: 'details', id: String(id) }, submit: r.thoigianden ? '✎ Chỉnh sửa' : null });
+        openPanel({ title: 'Chi tiết · Lần ' + r.lan, body: html, form: { type: 'details', id: String(id) }, submit: r.thoigianden ? '✎ Nhập thêm' : null });
     };
 
     function readPlace(f) {
@@ -1197,8 +1199,8 @@ var HrmsCheckInOut = (function () {
             var data = readStock(), cur = await fresh(f.id);
             ensureToday(cur);
             if (!cur.thoigianden) fail('Bản ghi chưa Check IN.');
-            if (cur.thoigianve) fail('Lần này đã Check OUT. Dùng “Chỉnh sửa” để cập nhật.');
-            if (!data.items.length) fail('Chưa thêm sản phẩm nào. Bấm “＋ Thêm sản phẩm”, hoặc đóng form và thêm sau ở “Chỉnh sửa”.');
+            if (cur.thoigianve) fail('Lần này đã Check OUT. Dùng “Nhập thêm” để cập nhật.');
+            if (!data.items.length) fail('Chưa thêm sản phẩm nào. Bấm “＋ Thêm sản phẩm”, hoặc đóng form và thêm sau ở “Nhập thêm”.');
             await saveSales(f.id, data.items);
         },
         outStock: async function (f) {
@@ -1214,6 +1216,11 @@ var HrmsCheckInOut = (function () {
             if (!cur.thoigianden || cur.thoigianve) fail('Không thể Check OUT: bản ghi chưa IN hoặc đã OUT.');
             if (!stockConfirmed(await freshSales(f.id))) fail('Chưa xác nhận đủ tồn cuối. Đóng form và bấm Check OUT để nhập lại.');
             var now = new Date(), data = { thoigianve: now, thoigiansanluong: now, ghichu: note };
+            // công lần này, không vượt phần còn lại của ngày
+            var dayRows = (await select('chamcong', { where: whereDay({ nam: cur.nam, thang: cur.thang, ngay: cur.ngay }) }))
+                .filter(function (r) { return String(r.idchamcong) !== String(cur.idchamcong) && r.thoigianden && r.thoigianve && !isLeave(r); });
+            var left = Math.max(0, CONG_MAX_DAY - congGiven(dayRows));
+            data.chamcong = congText(Math.min(congFor(roundSeconds(cur, now)), left));
             if (shot) data.hinhanh2 = JSON.stringify(await upload(f.id, [shot], 'out:' + f.id));
             await update(f.id, data); delete state.uploaded['out:' + f.id];
         },

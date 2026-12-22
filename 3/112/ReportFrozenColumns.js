@@ -13,6 +13,12 @@
         ".report-container thead .report-frozen-cell { z-index:5 !important; }" +
         ".report-container .report-frozen-edge { box-shadow:2px 0 0 #777; }" +
         "}" +
+        "@media screen and (max-width:760px) {" +
+        ".mobile-no-frozen .report-frozen-cell { position:static !important;" +
+        "left:auto !important; box-shadow:none !important; }" +
+        ".mobile-no-frozen .report-frozen-container {" +
+        "overflow-x:auto; -webkit-overflow-scrolling:touch; }" +
+        "}" +
         "@media print { .report-frozen-cell, .report-sticky-header {" +
         "position:static !important; left:auto !important; top:auto !important; box-shadow:none !important; } }";
     document.head.appendChild(style);
