@@ -170,10 +170,13 @@ th.frozen { background:#d9d9d9; }
     }
     function detail(row) {
         var type = kind(row), locations = row.locations || [], pay = row.payroll;
+        var noLocations = !locations.length;
         var record = {
             source:row, type:type, pending:!!(row.pending || row.error),
             province:row.province || row.area || "Chưa xác định tỉnh/thị trường",
-            B:row.manager, C:row.name + (row.pending || row.error ? " *" : ""), D:row.code, E:labels(locations,"loaihinh"), F:labels(locations,"tendiemban"),
+            B:row.manager, C:row.name + (row.pending || row.error ? " *" : ""), D:row.code,
+            E:noLocations ? "Chưa có dữ liệu" : labels(locations,"loaihinh"),
+            F:noLocations ? "Chưa có dữ liệu chấm công/điểm bán trong kỳ" : labels(locations,"tendiemban"),
             G:labels(locations,"sonha"), H:labels(locations,"duong"), I:labels(locations,"huyen"), J:row.province,
             BM:row.other, BN:row.transferred,
             BO:[row.error].concat(row.warnings || []).filter(Boolean).join(" · ") || "Đã tính"

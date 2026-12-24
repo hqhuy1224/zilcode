@@ -638,7 +638,7 @@ var MonthlyMS06Report = {
         );
       }
       if (!work.length) {
-        row.warnings.push("Kỳ này chưa có dữ liệu chấm công.");
+        row.warnings.push("Kỳ này chưa có dữ liệu chấm công/điểm bán.");
         row.pending = true;
       }
       if (!selection.doitac) {
