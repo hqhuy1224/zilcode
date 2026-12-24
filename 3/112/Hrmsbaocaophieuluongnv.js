@@ -381,7 +381,7 @@ var HrmsBaoCaoPhieuLuongNV = {
 		var sel = HrmsBaoCaoPhieuLuongNV.sel;
 		return Promise.all([
 			sel("ba_ungvien", { select: "mauv,manhanvien,status,vitrilv,makhuvuc", where: ["manhanvien", "=", ma] }),
-			sel("bangluong", { select: "idbangluong,tenbangluong,tungay,denngay,phisinhhoat", limit: 1000 })
+			sel("bangluong", { select: "idbangluong,tenbangluong,tungay,denngay,madoitac,phisinhhoat,chot", limit: 1000 })
 		]);
 	},
 
@@ -407,8 +407,12 @@ var HrmsBaoCaoPhieuLuongNV = {
 		var hdAll = dsHD.filter(function (h) { var b = ngay(h.ngaybatdau); return b && b <= cuoi; });
 		var hdThang = hdAll.filter(function (h) { var k = ngay(h.ngayketthuc); return !k || k >= dau; });
 		var hd = hdThang.slice().sort(function (a, b) { return ngay(b.ngaybatdau) < ngay(a.ngaybatdau) ? -1 : 1; })[0] || {};
-		var vitri = hd.vitrilv || uv.vitrilv;
-		if (!vitri) throw new Error("Chưa có vị trí làm việc.");
+		var vitri = uv.vitrilv || hd.vitrilv;
+		if (!vitri) {
+			throw new Error("Chưa có vị trí làm việc cho mã " + ma +
+				" trong kỳ " + thang + "/" + nam +
+				"; không đọc được ba_hopdong.vitrilv hoặc ba_ungvien.vitrilv.");
+		}
 		if (baoViTri) baoViTri({ vitri: vitri, hdThang: hdThang });
 
 		if (kv === null) throw new Error("Không đọc được khu vực (" + me.loiDoc + ").");
@@ -416,7 +420,10 @@ var HrmsBaoCaoPhieuLuongNV = {
 		var psh = coPSH(kv[0]) ? Number(kv[0].phisinhhoat) : 0, tenPSH = "phí sinh hoạt " + (psh ? "cao" : "thấp");
 		var tenKV = (kv[0] && kv[0].tenkhuvuc) || khuvuc || "chưa có khu vực";
 		var bl = r[1].filter(function (b) {
-			return (!ngay(b.tungay) || ngay(b.tungay) <= cuoi) && (!ngay(b.denngay) || ngay(b.denngay) >= dau);
+			var chot = !Object.prototype.hasOwnProperty.call(b || {}, "chot") || me.daChot(b.chot);
+			return chot &&
+				(!ngay(b.tungay) || ngay(b.tungay) <= cuoi) &&
+				(!ngay(b.denngay) || ngay(b.denngay) >= dau);
 		}).filter(function (b) { return !coPSH(b) || Number(b.phisinhhoat) === psh; })
 			.sort(function (a, b) { return (coPSH(b) - coPSH(a)) || (ngay(b.tungay) < ngay(a.tungay) ? -1 : 1); });
 		if (!bl.length) throw new Error("Không có bảng lương " + tenPSH + " hiệu lực tháng " + thang + "/" + nam + " (khu vực " + tenKV + ").");
@@ -427,7 +434,10 @@ var HrmsBaoCaoPhieuLuongNV = {
 		// Nhiều bảng lương cùng hiệu lực có mức lương cho vị trí này: lấy bản ghi đầu bảng (ID nhỏ nhất) và cảnh báo
 		var trung = khop.length > 1 ? khop.slice().sort(function (a, b) { return Number(a.idbangluong) - Number(b.idbangluong); }) : null;
 		var bang = trung ? trung[0] : khop[0];
-		var muc = ml.filter(function (m) { return String(m.idbangluong) === String(bang.idbangluong); })[0];
+		var muc = ml.filter(function (m) { return String(m.idbangluong) === String(bang.idbangluong); })
+			.sort(function (a, b) {
+				return Number(a.idmucluong ?? a.id ?? 0) - Number(b.idmucluong ?? b.id ?? 0);
+			})[0];
 		var batDauSom = hdAll.map(function (h) { return ngay(h.ngaybatdau); }).sort()[0] || ngay(hd.ngaybatdau);
 		var tenBang = function (b) { return String(b.tenbangluong || "").trim() || "ID " + b.idbangluong; };
 		var canhTrung = trung ? "Trùng " + trung.length + " bảng lương: " + (trung.length <= 3
