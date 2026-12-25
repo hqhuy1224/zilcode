@@ -20,10 +20,12 @@ var MonthlyMS06Report = {
 
   run: function () {
     var now = new Date();
+    var userTag = String(n$.user.tag || "").trim();
+    var isAdmin = userTag.toLowerCase() === "admin";
     NUT.w2popup.open({
       title: "📜 <i>Monthly MS06 - Bảng tổng hợp lương</i>",
       width: 380,
-      height: 260,
+      height: isAdmin ? 300 : 260,
       modal: true,
       body:
         '<table style="margin:auto">' +
@@ -45,7 +47,11 @@ var MonthlyMS06Report = {
         '<option value="TF">TF</option>' +
         '<option value="PG_Moving">PG Moving</option>' +
         '<option value="NVTT">NVTT</option>' +
-        "</select></td></tr></table>",
+        "</select></td></tr>" +
+        (isAdmin
+          ? '<tr><td colspan="4"><label><input id="ms06IncludeNoAttendance" type="checkbox"> Hiển thị cả NV chưa có chấm công (đối soát nội bộ)</label></td></tr>'
+          : "") +
+        "</table>",
       buttons:
         '<button class="w2ui-btn" onclick="NUT.w2popup.close()">⛌ Close</button>' +
         '<button class="w2ui-btn" onclick="MonthlyMS06Report.runReport()">✔️ Xuất báo cáo</button>',
@@ -249,6 +255,10 @@ var MonthlyMS06Report = {
     ]);
     // Read SQL-computed work credit for the same employee-month as the payslip.
     // Keep raw attendance for sales detail IDs; the view also supplies market labels.
+    // chamcong_v can duplicate one attendance row when it joins TL/TF data.
+    // Match DailyChamCongReport: keep one row per idchamcong before any
+    // employee-day aggregation or payroll calculation.
+    headers[2] = this.dedupeAttendance(headers[2]);
     var byId = new Map();
     headers[2].forEach(function (row) {
       if (row.idchamcong != null && !byId.has(String(row.idchamcong)))
@@ -378,6 +388,18 @@ var MonthlyMS06Report = {
       map.get(id).push(row);
     });
     return map;
+  },
+
+  dedupeAttendance: function (rows) {
+    var seenId = Object.create(null);
+    return (rows || []).filter(function (row) {
+      if (row.idchamcong == null || String(row.idchamcong).trim() === "")
+        return true;
+      var id = String(row.idchamcong);
+      if (seenId[id]) return false;
+      seenId[id] = true;
+      return true;
+    });
   },
 
   attendanceSummary: function (rows) {
@@ -521,6 +543,7 @@ var MonthlyMS06Report = {
       // above remain keyed by the normalized code.
       var salaryCode = String(profile.manhanvien || code || "").trim();
       var work = attendance.get(id) || [];
+      if (!work.length && !filters.includeNoAttendance) continue;
       var selection, error;
       try {
         selection = await engine.timMucLuong(
@@ -759,6 +782,9 @@ var MonthlyMS06Report = {
         document.getElementById("ms06Area").selectedOptions[0]?.textContent ||
         "",
       role: document.getElementById("ms06Role").value,
+      includeNoAttendance: !!(
+        document.getElementById("ms06IncludeNoAttendance") || {}
+      ).checked,
     };
     if (
       !Number.isInteger(filters.year) ||
