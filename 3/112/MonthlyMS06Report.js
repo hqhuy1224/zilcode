@@ -4,6 +4,7 @@ var MonthlyMS06Report = {
   partner: "HABECO",
   template: "MonthlyMS06Report.html",
   chunkSize: 50,
+  selectConcurrency: 4,
   pageSize: 5000,
   limit: 20000,
 
@@ -153,15 +154,32 @@ var MonthlyMS06Report = {
       ),
     );
     var result = [];
-    for (var offset = 0; offset < ids.length; offset += this.chunkSize) {
-      var list = ids.slice(offset, offset + this.chunkSize);
-      var rows = await this.selectPaged(
-        table,
-        (where || []).concat([[field, "in", list]]),
-        orderby,
-        fields,
-      );
-      result = result.concat(rows);
+    var concurrency = Math.max(1, Number(this.selectConcurrency) || 1);
+    for (
+      var offset = 0;
+      offset < ids.length;
+      offset += this.chunkSize * concurrency
+    ) {
+      var pending = [];
+      for (
+        var index = offset;
+        index < Math.min(offset + this.chunkSize * concurrency, ids.length);
+        index += this.chunkSize
+      ) {
+        var list = ids.slice(index, index + this.chunkSize);
+        pending.push(
+          this.selectPaged(
+            table,
+            (where || []).concat([[field, "in", list]]),
+            orderby,
+            fields,
+          ),
+        );
+      }
+      var pages = await Promise.all(pending);
+      pages.forEach(function (rows) {
+        result = result.concat(rows);
+      });
     }
     return result;
   },
@@ -184,7 +202,7 @@ var MonthlyMS06Report = {
       this.select("ba_hopdong", [
         ["ngaybatdau", "<=", last],
         ["or", ["ngayketthuc", "is", null], ["ngayketthuc", ">=", first]],
-      ]),
+      ], null, "idhopdong,manhanvien"),
       this.selectPaged(
         "chitieu",
         period.concat(partner),
@@ -200,10 +218,8 @@ var MonthlyMS06Report = {
       ),
       this.select("khuvuc"),
       this.select("vitrilv"),
-      this.select("loaiphucap"),
       this.select("diemban"),
       this.select("chucvuhabeco", [["machucvu", "in", "TF','TL"]]),
-      this.selectPaged("diluong", null, "manhanvien,nam,thang,lan"),
     ]);
     var active = await this.selectIn(
       "ba_ungvien",
@@ -218,12 +234,23 @@ var MonthlyMS06Report = {
     var employees = Array.from(
       new Set(
         initial[0]
-          .concat(initial[2], active, initial[10])
+          .concat(initial[2], active)
           .map(function (r) {
             return this.key(r.manhanvien);
           }, this)
           .filter(Boolean),
       ),
+    );
+    // The employee cohort is HABECO attendance UNION targets UNION active
+    // contracts. Load payroll history only after this cohort is known; the
+    // history is still complete for latestTransfer() because no period filter
+    // is applied to this employee-scoped query.
+    var transferRows = await this.selectIn(
+      "diluong",
+      "manhanvien",
+      employees,
+      [],
+      "manhanvien,nam,thang,lan",
     );
     // HABECO determines the cohort. For each employee, read the same monthly
     // attendance and targets as the payslip, whose queries have no partner filter.
@@ -276,7 +303,7 @@ var MonthlyMS06Report = {
       this.selectIn("ba_ungvien", "manhanvien", employees),
       // Phiếu lương cá nhân chọn kỳ đi lương gần nhất, không chỉ đúng
       // tháng đang xem. Nạp toàn bộ các kỳ để MS06 áp dụng cùng quy tắc.
-      Promise.resolve(initial[10]),
+      Promise.resolve(transferRows),
       this.selectIn(
         "chitieu_ct",
         "idchitieu",
@@ -315,14 +342,42 @@ var MonthlyMS06Report = {
     var ids = sourced[0].map(function (r) {
       return r.mauv;
     });
+    var employeeIds = new Set(
+      ids.map(function (id) {
+        return String(id);
+      }),
+    );
     var contractIds = initial[1]
       .map(function (h) {
-        return h.idhopdong;
+        return employeeIds.has(String(h.manhanvien)) ? h.idhopdong : null;
       })
       .filter(function (id) {
         return id != null && id !== "";
       });
     var optionalWarnings = [];
+    var extras = await Promise.all([
+      this.selectIn("ba_hopdong", "manhanvien", ids),
+      this.selectIn("nguoiphuthuoc", "mauv", ids),
+      this.selectIn(
+        "sanpham",
+        "masanpham",
+        sourced[3].map(function (r) {
+          return r.masanpham;
+        }),
+      ),
+    ]);
+    var allowanceIds = sourced[5]
+      .map(function (row) {
+        return row.maloaiphucap;
+      })
+      .filter(function (id) {
+        return id != null && String(id).trim() !== "";
+      });
+    var allowanceTypes = await this.selectIn(
+      "loaiphucap",
+      "maloaiphucap",
+      allowanceIds,
+    );
     var phuLuc = contractIds.length
       ? await this.selectIn(
           "phuluchd",
@@ -341,17 +396,6 @@ var MonthlyMS06Report = {
           return [];
         })
       : [];
-    var extras = await Promise.all([
-      this.selectIn("ba_hopdong", "manhanvien", ids),
-      this.selectIn("nguoiphuthuoc", "mauv", ids),
-      this.selectIn(
-        "sanpham",
-        "masanpham",
-        sourced[3].map(function (r) {
-          return r.masanpham;
-        }),
-      ),
-    ]);
     return {
       reportChamcong: headers[2],
       employees: employees,
@@ -362,9 +406,9 @@ var MonthlyMS06Report = {
       ngayle: initial[4],
       khuvuc: initial[5],
       vitrilv: initial[6],
-      loaiphucap: initial[7],
-      diemban: initial[8],
-      chucvuhabeco: initial[9],
+      loaiphucap: allowanceTypes,
+      diemban: initial[7],
+      chucvuhabeco: initial[8],
       ba_ungvien: sourced[0],
       diluong: sourced[1],
       chitieu_ct: sourced[2],
@@ -537,9 +581,7 @@ var MonthlyMS06Report = {
         }) ||
         profiles[0] ||
         {};
-      // The cohort can be seeded by diluong, whose code may differ in
-      // case or surrounding whitespace from ba_ungvien.  Use the
-      // employee master value for the payslip queries; the indexes
+      // Use the employee master value for the payslip queries; the indexes
       // above remain keyed by the normalized code.
       var salaryCode = String(profile.manhanvien || code || "").trim();
       var work = attendance.get(id) || [];

@@ -244,7 +244,9 @@ th.frozen { background:#d9d9d9; }
         return td;
     }
     function subtotal(rows, key) {
-        var included = rows.filter(function (r) { return key === "BN" || !r.pending; });
+        // Totals are informational: include every numeric value, including rows
+        // marked for reconciliation, so missing inputs do not hide available data.
+        var included = rows;
         if (key === "X" || key === "AB") {
             var target = key === "X" ? "V" : "Z", actual = key === "X" ? "W" : "AA";
             return rate(included.reduce(function (sum,r) { return sum + total(r,[actual]); },0),
@@ -385,7 +387,7 @@ th.frozen { background:#d9d9d9; }
             ["AF","AK","AV","BN"].forEach(function (key) { dataCell(tr,key,subtotal(group,key),true); });
         });
         document.getElementById("notice").textContent = rows.length ?
-            "Tổng cộng chỉ gồm các dòng đủ điều kiện tính. Dấu *: dòng cần đối soát, chưa cộng vào tổng lương. Số dòng cần đối soát: " + rows.filter(function (r) { return r.pending; }).length +
+            "Tổng cộng bao gồm các số liệu đang có, kể cả dòng cần đối soát. Dấu *: dòng cần đối soát; không có nghĩa là số liệu đã bị loại khỏi tổng. Số dòng cần đối soát: " + rows.filter(function (r) { return r.pending; }).length +
             ". Ô trống có thể là khoản chưa có dữ liệu hoặc chưa áp dụng. Mở cột đối soát để xem chi tiết." :
             "Không có nhân viên trong kỳ và bộ lọc đã chọn.";
     }
